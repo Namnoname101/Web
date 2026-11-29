@@ -26,8 +26,8 @@ test('student reviews an automatic plan before it changes the calendar', async (
   await page.getByRole('button', { name: 'Thêm công việc' }).click();
   const taskDialog = page.getByRole('dialog', { name: 'Thêm công việc' });
   await taskDialog.getByLabel('Tên công việc').fill(title);
-  await taskDialog.getByLabel('Thời lượng dự kiến').fill('30');
-  await taskDialog.getByLabel('Độ ưu tiên').selectOption('HIGH');
+  await taskDialog.getByRole('spinbutton').fill('30');
+  await taskDialog.getByRole('radio', { name: 'Cao' }).click();
   await taskDialog.getByRole('button', { name: 'Tạo công việc' }).click();
   await expect(page.getByRole('button', { name: new RegExp(title) })).toBeVisible();
 
@@ -139,7 +139,7 @@ test('an activity that ended earlier today remains in Today and Past', async ({ 
   await page.getByRole('tab', { name: /^Đã qua/ }).click();
   await expect(today.getByRole('button', { name: new RegExp(`${title}.*Đã qua`) })).toBeVisible();
   await page.getByRole('button', { name: 'Lịch của tôi', exact: true }).click();
-  const calendarPastActivity = page.locator('.calendar-panel').getByRole('button', { name: new RegExp(`${title}.*Đã qua`) });
+  const calendarPastActivity = page.locator('.cal-main-board').getByRole('button', { name: new RegExp(title) });
   await expect(calendarPastActivity).toBeVisible();
   await expect(calendarPastActivity).toHaveClass(/is-past/);
 });
