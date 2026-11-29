@@ -1,0 +1,48 @@
+
+> @personal-schedule/api@0.1.0 test
+> vitest run --reporter=verbose tests/unit/planner.test.ts tests/unit/adversarial.test.ts tests/unit/challenger2.test.ts
+
+
+ RUN  v4.1.11 E:/Du An/Web_Do_An/apps/api
+
+ ✓ tests/unit/adversarial.test.ts > Challenge 1: Tight Horizon with Competing Tasks & Strict Deadlines > 1.1: 4-task cascading deadline inversion where greedy fails but backtracking succeeds 100% 17ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 1: Tight Horizon with Competing Tasks & Strict Deadlines > 1.1-working: 2-task competing deadline inversion succeeds in backtracking (counterexample baseline) 4ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 1: Tight Horizon with Competing Tasks & Strict Deadlines > 1.2: Boundary deadline enforcement: tasks with deadlines clipping slot boundaries 3ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 1: Tight Horizon with Competing Tasks & Strict Deadlines > 1.3: Overconstrained Max-CSP fallback prioritizes higher priority tasks 4ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 2: Travel Time Buffer Stress Test > 2.1: Multi-location sequence with travel buffers between different venues 3ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 2: Travel Time Buffer Stress Test > 2.2: Occupied interval sandwich: task cannot squeeze into gap narrower than travel buffer + duration 1ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 2: Travel Time Buffer Stress Test > 2.3: Same location eliminates travel buffer across occupied intervals 1ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 3: Anti-Tail & minBlock Enforcement > 3.1: 70m task splits into 40m + 30m instead of 60m + 10m tail 2ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 3: Anti-Tail & minBlock Enforcement > 3.2: 85m task splits into 55m + 30m instead of 60m + 25m tail 2ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 3: Anti-Tail & minBlock Enforcement > 3.3: 50m task cannot be split into two 30m slots (no pieces < 30m permitted) 3ms
+ ✓ tests/unit/adversarial.test.ts > Challenge 3: Anti-Tail & minBlock Enforcement > 3.4: Unsplittable task is never broken across slots 3ms
+ ✓ tests/unit/adversarial.test.ts > Adversarial Stress Harness: Fuzzing & Property-Based Verification > executes 30 randomized competitive instances with zero constraint violations 593ms
+ ✓ tests/unit/challenger2.test.ts > Challenger M1-2: Counterexample & Backtracking Mechanics > Verifies mathematical genuineness of counterexample (Greedy deterministically fails, Backtracking succeeds) 30ms
+ ✓ tests/unit/challenger2.test.ts > Challenger M1-2: Stress Test Overconstrained Scenarios (10 tasks, 15h in 8h window) > Supplies 10 tasks requiring 15 hours in an 8-hour window (480 mins total capacity) 5ms
+ ✓ tests/unit/challenger2.test.ts > Challenger M1-2: Stress Test Overconstrained Scenarios (10 tasks, 15h in 8h window) > Respects maxBacktracks strictly across varying limits (0, 10, 50, 100, 2000) 42ms
+ ✓ tests/unit/challenger2.test.ts > Challenger M1-2: Stress Test Overconstrained Scenarios (10 tasks, 15h in 8h window) > Stress tests deep recursion and memory stability with 30 competing tasks 152ms
+ ✓ tests/unit/challenger2.test.ts > Challenger M1-2: Stress Test Overconstrained Scenarios (10 tasks, 15h in 8h window) > Verifies dispatcher strategy parameter defaulting to BACKTRACKING and fallback to GREEDY 5ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U1: excludes the break and outside active hours in the student timezone 4ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U2: clips occupied intervals crossing the horizon and break 2ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U3: uses HIGH then MEDIUM then LOW and earliest deadline within each group 2ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U4: does not commit an incomplete task and lets a smaller task use the gap 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U5: splits 70 as 40+30 instead of producing a 10-minute tail 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U6: honors a custom minimum and never places work after deadline 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U7: keeps unsplittable tasks whole and fills the earlier small gap 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U8: respects all existing allocations including blocks outside the horizon 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U9: reserves travel time, omitting it only for known matching locations 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U10: keeps split pieces acceptance-safe across a break shorter than the travel buffer 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U11: rounds the start inward and cannot allocate past the clipped end 0ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U12: rejects invalid settings and nonexistent DST wall times 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U13: never mutates input occupied intervals or tasks 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > counterexample: greedy fails due to myopic choice while backtracking achieves 100% schedule 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U14: BASIC_BACKTRACKING resolves counterexample without MRV or forward checking 1ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U15: evaluateScheduleScore counts priority once per unique task and scores soft quality 0ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U16: enforces exact maxBacktracks budget for 0 (forward pass) and 1 (second alternative) 2ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U17: BACKTRACKING skips blocking intra-tier task to maximize scheduledTaskCount and priorityScore 2ms
+ ✓ tests/unit/planner.test.ts > student-controlled scheduling invariants > U18: evaluateScheduleScore counts same-day non-break large gaps and long streaks > 120m 1ms
+
+ Test Files  3 passed (3)
+      Tests  36 passed (36)
+   Start at  14:59:28
+   Duration  4.85s (transform 133ms, setup 0ms, import 3.29s, tests 904ms, environment 0ms)
