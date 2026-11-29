@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-29T08:04:46.821Z",
+  "generatedAt": "2026-11-29T18:43:51.283Z",
   "environment": {
     "nodeVersion": "v24.11.1",
     "platform": "win32",
     "arch": "x64",
     "cpuModel": "12th Gen Intel(R) Core(TM) i3-1215U",
-    "generatedAt": "2026-11-29T08:04:46.821Z"
+    "generatedAt": "2026-11-29T18:43:51.283Z"
   },
   "settings": {
     "calendar": {
@@ -58,11 +58,11 @@
       "count": 5,
       "strategies": {
         "GREEDY": {
-          "mean_ms": 0.183,
-          "min_ms": 0.145,
-          "p50_ms": 0.163,
-          "p95_ms": 0.218,
-          "max_ms": 0.492,
+          "mean_ms": 0.335,
+          "min_ms": 0.186,
+          "p50_ms": 0.236,
+          "p95_ms": 1.013,
+          "max_ms": 1.029,
           "scheduled_tasks": 5,
           "total_tasks": 5,
           "success_rate_pct": 100,
@@ -73,11 +73,11 @@
           "soft_score": 0
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 0.456,
-          "min_ms": 0.288,
-          "p50_ms": 0.345,
-          "p95_ms": 0.812,
-          "max_ms": 1.049,
+          "mean_ms": 0.347,
+          "min_ms": 0.266,
+          "p50_ms": 0.336,
+          "p95_ms": 0.484,
+          "max_ms": 0.517,
           "scheduled_tasks": 5,
           "total_tasks": 5,
           "success_rate_pct": 100,
@@ -88,11 +88,11 @@
           "soft_score": 0
         },
         "BACKTRACKING": {
-          "mean_ms": 0.455,
-          "min_ms": 0.312,
-          "p50_ms": 0.36,
-          "p95_ms": 0.625,
-          "max_ms": 1.282,
+          "mean_ms": 0.518,
+          "min_ms": 0.294,
+          "p50_ms": 0.439,
+          "p95_ms": 0.801,
+          "max_ms": 1.802,
           "scheduled_tasks": 5,
           "total_tasks": 5,
           "success_rate_pct": 100,
@@ -108,13 +108,13 @@
           "additional_tasks": 0,
           "success_rate_diff_pct": 0,
           "priority_score_diff": 0,
-          "slowdown_factor_mean": 2.5
+          "slowdown_factor_mean": 1.5
         },
         "backtracking_vs_basic": {
           "additional_tasks": 0,
           "backtrack_diff": 0,
           "backtrack_reduction_pct": 0,
-          "p50_speedup_factor": 0.96
+          "p50_speedup_factor": 0.77
         }
       }
     },
@@ -124,11 +124,11 @@
       "count": 10,
       "strategies": {
         "GREEDY": {
-          "mean_ms": 0.3,
-          "min_ms": 0.167,
-          "p50_ms": 0.193,
-          "p95_ms": 0.773,
-          "max_ms": 0.892,
+          "mean_ms": 0.182,
+          "min_ms": 0.148,
+          "p50_ms": 0.164,
+          "p95_ms": 0.233,
+          "max_ms": 0.249,
           "scheduled_tasks": 9,
           "total_tasks": 10,
           "success_rate_pct": 90,
@@ -139,11 +139,11 @@
           "soft_score": -0.0556
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 5.574,
-          "min_ms": 4.935,
-          "p50_ms": 5.405,
-          "p95_ms": 6.456,
-          "max_ms": 6.707,
+          "mean_ms": 5.869,
+          "min_ms": 4.463,
+          "p50_ms": 5.393,
+          "p95_ms": 7.823,
+          "max_ms": 8.967,
           "scheduled_tasks": 9,
           "total_tasks": 10,
           "success_rate_pct": 90,
@@ -154,11 +154,11 @@
           "soft_score": -0.0556
         },
         "BACKTRACKING": {
-          "mean_ms": 8.165,
-          "min_ms": 5.877,
-          "p50_ms": 8.48,
-          "p95_ms": 10.669,
-          "max_ms": 10.923,
+          "mean_ms": 6.495,
+          "min_ms": 5.249,
+          "p50_ms": 5.844,
+          "p95_ms": 8.37,
+          "max_ms": 8.85,
           "scheduled_tasks": 9,
           "total_tasks": 10,
           "success_rate_pct": 90,
@@ -174,13 +174,13 @@
           "additional_tasks": 0,
           "success_rate_diff_pct": 0,
           "priority_score_diff": 90,
-          "slowdown_factor_mean": 27.2
+          "slowdown_factor_mean": 35.7
         },
         "backtracking_vs_basic": {
           "additional_tasks": 0,
           "backtrack_diff": -1863,
           "backtrack_reduction_pct": 93.2,
-          "p50_speedup_factor": 0.64
+          "p50_speedup_factor": 0.92
         }
       }
     },
@@ -190,11 +190,11 @@
       "count": 20,
       "strategies": {
         "GREEDY": {
-          "mean_ms": 0.385,
-          "min_ms": 0.205,
-          "p50_ms": 0.225,
-          "p95_ms": 0.821,
-          "max_ms": 0.822,
+          "mean_ms": 0.237,
+          "min_ms": 0.202,
+          "p50_ms": 0.235,
+          "p95_ms": 0.29,
+          "max_ms": 0.292,
           "scheduled_tasks": 8,
           "total_tasks": 20,
           "success_rate_pct": 40,
@@ -205,11 +205,11 @@
           "soft_score": -0.0313
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 24.954,
-          "min_ms": 19.654,
-          "p50_ms": 24.049,
-          "p95_ms": 31.253,
-          "max_ms": 32.837,
+          "mean_ms": 21.829,
+          "min_ms": 19.018,
+          "p50_ms": 21.204,
+          "p95_ms": 24.567,
+          "max_ms": 27.719,
           "scheduled_tasks": 10,
           "total_tasks": 20,
           "success_rate_pct": 50,
@@ -220,11 +220,11 @@
           "soft_score": -0.05
         },
         "BACKTRACKING": {
-          "mean_ms": 106.566,
-          "min_ms": 85.503,
-          "p50_ms": 101.1,
-          "p95_ms": 130.896,
-          "max_ms": 131.572,
+          "mean_ms": 90.755,
+          "min_ms": 83.349,
+          "p50_ms": 88.172,
+          "p95_ms": 110.594,
+          "max_ms": 111.376,
           "scheduled_tasks": 11,
           "total_tasks": 20,
           "success_rate_pct": 55,
@@ -240,7 +240,7 @@
           "additional_tasks": 3,
           "success_rate_diff_pct": 15,
           "priority_score_diff": -1590,
-          "slowdown_factor_mean": 276.8
+          "slowdown_factor_mean": 382.9
         },
         "backtracking_vs_basic": {
           "additional_tasks": 1,
@@ -256,11 +256,11 @@
       "count": 35,
       "strategies": {
         "GREEDY": {
-          "mean_ms": 0.372,
-          "min_ms": 0.293,
-          "p50_ms": 0.368,
-          "p95_ms": 0.492,
-          "max_ms": 0.516,
+          "mean_ms": 0.292,
+          "min_ms": 0.258,
+          "p50_ms": 0.278,
+          "p95_ms": 0.358,
+          "max_ms": 0.37,
           "scheduled_tasks": 8,
           "total_tasks": 35,
           "success_rate_pct": 22.9,
@@ -271,11 +271,11 @@
           "soft_score": -1.1198
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 57.582,
-          "min_ms": 45.426,
-          "p50_ms": 55.214,
-          "p95_ms": 74.197,
-          "max_ms": 87.5,
+          "mean_ms": 41.107,
+          "min_ms": 38.231,
+          "p50_ms": 40.903,
+          "p95_ms": 44.181,
+          "max_ms": 45.193,
           "scheduled_tasks": 11,
           "total_tasks": 35,
           "success_rate_pct": 31.4,
@@ -286,11 +286,11 @@
           "soft_score": -0.0568
         },
         "BACKTRACKING": {
-          "mean_ms": 87.617,
-          "min_ms": 80.618,
-          "p50_ms": 83.882,
-          "p95_ms": 97.399,
-          "max_ms": 118.647,
+          "mean_ms": 84.236,
+          "min_ms": 77.871,
+          "p50_ms": 83.326,
+          "p95_ms": 89.513,
+          "max_ms": 97.021,
           "scheduled_tasks": 11,
           "total_tasks": 35,
           "success_rate_pct": 31.4,
@@ -306,13 +306,13 @@
           "additional_tasks": 3,
           "success_rate_diff_pct": 8.5,
           "priority_score_diff": 300,
-          "slowdown_factor_mean": 235.5
+          "slowdown_factor_mean": 288.5
         },
         "backtracking_vs_basic": {
           "additional_tasks": 0,
           "backtrack_diff": 0,
           "backtrack_reduction_pct": 0,
-          "p50_speedup_factor": 0.66
+          "p50_speedup_factor": 0.49
         }
       }
     },
@@ -322,11 +322,11 @@
       "count": 50,
       "strategies": {
         "GREEDY": {
-          "mean_ms": 0.405,
-          "min_ms": 0.312,
-          "p50_ms": 0.373,
-          "p95_ms": 0.64,
-          "max_ms": 0.646,
+          "mean_ms": 0.322,
+          "min_ms": 0.314,
+          "p50_ms": 0.321,
+          "p95_ms": 0.331,
+          "max_ms": 0.338,
           "scheduled_tasks": 8,
           "total_tasks": 50,
           "success_rate_pct": 16,
@@ -337,11 +337,11 @@
           "soft_score": -1.1198
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 68.237,
-          "min_ms": 60.887,
-          "p50_ms": 65.357,
-          "p95_ms": 78,
-          "max_ms": 104.545,
+          "mean_ms": 62.211,
+          "min_ms": 59.336,
+          "p50_ms": 60.73,
+          "p95_ms": 70.27,
+          "max_ms": 75.472,
           "scheduled_tasks": 12,
           "total_tasks": 50,
           "success_rate_pct": 24,
@@ -352,11 +352,11 @@
           "soft_score": -1.0521
         },
         "BACKTRACKING": {
-          "mean_ms": 94.196,
-          "min_ms": 80.792,
-          "p50_ms": 90.875,
-          "p95_ms": 114.043,
-          "max_ms": 132.736,
+          "mean_ms": 84.217,
+          "min_ms": 77.744,
+          "p50_ms": 81.954,
+          "p95_ms": 94.772,
+          "max_ms": 96.367,
           "scheduled_tasks": 11,
           "total_tasks": 50,
           "success_rate_pct": 22,
@@ -372,13 +372,13 @@
           "additional_tasks": 3,
           "success_rate_diff_pct": 6,
           "priority_score_diff": 2100,
-          "slowdown_factor_mean": 232.6
+          "slowdown_factor_mean": 261.5
         },
         "backtracking_vs_basic": {
           "additional_tasks": -1,
           "backtrack_diff": 0,
           "backtrack_reduction_pct": 0,
-          "p50_speedup_factor": 0.72
+          "p50_speedup_factor": 0.74
         }
       }
     }
@@ -394,11 +394,11 @@
         "strategies": {
           "GREEDY": {
             "latency": {
-              "mean_ms": 0.211,
-              "min_ms": 0.154,
-              "p50_ms": 0.183,
-              "p95_ms": 0.344,
-              "max_ms": 0.393
+              "mean_ms": 0.201,
+              "min_ms": 0.156,
+              "p50_ms": 0.187,
+              "p95_ms": 0.258,
+              "max_ms": 0.283
             },
             "avg_scheduled_tasks": 4.4,
             "avg_success_rate_pct": 36.7,
@@ -409,11 +409,11 @@
           },
           "BASIC_BACKTRACKING": {
             "latency": {
-              "mean_ms": 11.317,
-              "min_ms": 3.119,
-              "p50_ms": 10.999,
-              "p95_ms": 23.121,
-              "max_ms": 24.315
+              "mean_ms": 11.853,
+              "min_ms": 3.687,
+              "p50_ms": 11.231,
+              "p95_ms": 22.503,
+              "max_ms": 24.192
             },
             "avg_scheduled_tasks": 5.5,
             "avg_success_rate_pct": 45.8,
@@ -424,11 +424,11 @@
           },
           "BACKTRACKING": {
             "latency": {
-              "mean_ms": 3.93,
-              "min_ms": 1.385,
-              "p50_ms": 3.696,
-              "p95_ms": 6.491,
-              "max_ms": 7.672
+              "mean_ms": 4.408,
+              "min_ms": 1.664,
+              "p50_ms": 4.474,
+              "p95_ms": 6.98,
+              "max_ms": 8.354
             },
             "avg_scheduled_tasks": 5.5,
             "avg_success_rate_pct": 45.8,
@@ -458,8 +458,8 @@
             "avg_backtracks_basic": 1541.7,
             "avg_backtracks_backtracking": 112.1,
             "backtrack_reduction_pct": 92.7,
-            "p50_speedup_factor": 2.98,
-            "p95_speedup_factor": 3.56
+            "p50_speedup_factor": 2.51,
+            "p95_speedup_factor": 3.22
           }
         },
         "seed_runs": [
@@ -471,27 +471,27 @@
                 "priority_score": 1400,
                 "soft_score": -2.6375,
                 "backtracks": 0,
-                "p50_ms": 0.202,
-                "p95_ms": 0.239,
-                "max_ms": 0.239
+                "p50_ms": 0.18,
+                "p95_ms": 0.216,
+                "max_ms": 0.221
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 1400,
                 "soft_score": -2.6375,
                 "backtracks": 1345,
-                "p50_ms": 7.753,
-                "p95_ms": 8.701,
-                "max_ms": 8.839
+                "p50_ms": 7.838,
+                "p95_ms": 8.015,
+                "max_ms": 8.024
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 1400,
                 "soft_score": -2.6375,
                 "backtracks": 65,
-                "p50_ms": 2.377,
-                "p95_ms": 2.849,
-                "max_ms": 2.915
+                "p50_ms": 2.175,
+                "p95_ms": 2.389,
+                "max_ms": 2.41
               }
             }
           },
@@ -503,27 +503,27 @@
                 "priority_score": 5000,
                 "soft_score": -0.6333,
                 "backtracks": 0,
-                "p50_ms": 0.164,
-                "p95_ms": 0.177,
-                "max_ms": 0.178
+                "p50_ms": 0.176,
+                "p95_ms": 0.222,
+                "max_ms": 0.229
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.5417,
                 "backtracks": 1471,
-                "p50_ms": 16.679,
-                "p95_ms": 17.411,
-                "max_ms": 17.539
+                "p50_ms": 16.231,
+                "p95_ms": 17.834,
+                "max_ms": 17.94
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.5417,
                 "backtracks": 154,
-                "p50_ms": 5.304,
-                "p95_ms": 6.252,
-                "max_ms": 6.385
+                "p50_ms": 5.482,
+                "p95_ms": 7.938,
+                "max_ms": 8.354
               }
             }
           },
@@ -535,27 +535,27 @@
                 "priority_score": 5000,
                 "soft_score": -3.6,
                 "backtracks": 0,
-                "p50_ms": 0.238,
-                "p95_ms": 0.356,
-                "max_ms": 0.374
+                "p50_ms": 0.172,
+                "p95_ms": 0.204,
+                "max_ms": 0.209
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 5100,
                 "soft_score": -0.5625,
                 "backtracks": 2000,
-                "p50_ms": 23.206,
-                "p95_ms": 24.163,
-                "max_ms": 24.315
+                "p50_ms": 22.814,
+                "p95_ms": 24.037,
+                "max_ms": 24.192
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 5100,
                 "soft_score": -0.5625,
                 "backtracks": 207,
-                "p50_ms": 6.88,
-                "p95_ms": 7.627,
-                "max_ms": 7.672
+                "p50_ms": 6.579,
+                "p95_ms": 7.217,
+                "max_ms": 7.261
               }
             }
           },
@@ -567,27 +567,27 @@
                 "priority_score": 5000,
                 "soft_score": -1.675,
                 "backtracks": 0,
-                "p50_ms": 0.223,
-                "p95_ms": 0.267,
-                "max_ms": 0.27
+                "p50_ms": 0.184,
+                "p95_ms": 0.208,
+                "max_ms": 0.211
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 5100,
                 "soft_score": -0.2708,
                 "backtracks": 2000,
-                "p50_ms": 13.794,
-                "p95_ms": 14.445,
-                "max_ms": 14.495
+                "p50_ms": 13.26,
+                "p95_ms": 13.509,
+                "max_ms": 13.542
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 5100,
                 "soft_score": -0.2708,
                 "backtracks": 175,
-                "p50_ms": 6.375,
-                "p95_ms": 6.44,
-                "max_ms": 6.444
+                "p50_ms": 6.538,
+                "p95_ms": 6.89,
+                "max_ms": 6.899
               }
             }
           },
@@ -599,27 +599,27 @@
                 "priority_score": 3100,
                 "soft_score": -3.5625,
                 "backtracks": 0,
-                "p50_ms": 0.183,
-                "p95_ms": 0.204,
-                "max_ms": 0.207
+                "p50_ms": 0.178,
+                "p95_ms": 0.247,
+                "max_ms": 0.258
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 2310,
                 "soft_score": -0.5278,
                 "backtracks": 1562,
-                "p50_ms": 9.695,
-                "p95_ms": 10.32,
-                "max_ms": 10.325
+                "p50_ms": 8.746,
+                "p95_ms": 9.193,
+                "max_ms": 9.238
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 2220,
                 "soft_score": -0.5278,
                 "backtracks": 67,
-                "p50_ms": 2.335,
-                "p95_ms": 2.394,
-                "max_ms": 2.398
+                "p50_ms": 2.57,
+                "p95_ms": 4.194,
+                "max_ms": 4.462
               }
             }
           },
@@ -631,8 +631,8 @@
                 "priority_score": 4000,
                 "soft_score": -2.2917,
                 "backtracks": 0,
-                "p50_ms": 0.164,
-                "p95_ms": 0.23,
+                "p50_ms": 0.183,
+                "p95_ms": 0.232,
                 "max_ms": 0.241
               },
               "BASIC_BACKTRACKING": {
@@ -640,18 +640,18 @@
                 "priority_score": 3210,
                 "soft_score": -1.5694,
                 "backtracks": 1535,
-                "p50_ms": 9.591,
-                "p95_ms": 11.62,
-                "max_ms": 11.922
+                "p50_ms": 9.602,
+                "p95_ms": 9.939,
+                "max_ms": 9.992
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 3210,
                 "soft_score": -1.5694,
                 "backtracks": 112,
-                "p50_ms": 3.977,
-                "p95_ms": 4.385,
-                "max_ms": 4.412
+                "p50_ms": 4.944,
+                "p95_ms": 6.126,
+                "max_ms": 6.254
               }
             }
           },
@@ -663,27 +663,27 @@
                 "priority_score": 3100,
                 "soft_score": -0.0625,
                 "backtracks": 0,
-                "p50_ms": 0.231,
-                "p95_ms": 0.284,
-                "max_ms": 0.287
+                "p50_ms": 0.181,
+                "p95_ms": 0.239,
+                "max_ms": 0.248
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 3200,
                 "soft_score": -0.05,
                 "backtracks": 1634,
-                "p50_ms": 13.184,
-                "p95_ms": 13.641,
-                "max_ms": 13.651
+                "p50_ms": 15.601,
+                "p95_ms": 16.287,
+                "max_ms": 16.378
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 3200,
                 "soft_score": 0,
                 "backtracks": 110,
-                "p50_ms": 3.522,
-                "p95_ms": 4.994,
-                "max_ms": 5.223
+                "p50_ms": 4.488,
+                "p95_ms": 5.056,
+                "max_ms": 5.133
               }
             }
           },
@@ -695,27 +695,27 @@
                 "priority_score": 5000,
                 "soft_score": -1.55,
                 "backtracks": 0,
-                "p50_ms": 0.168,
-                "p95_ms": 0.175,
-                "max_ms": 0.175
+                "p50_ms": 0.188,
+                "p95_ms": 0.204,
+                "max_ms": 0.206
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.6597,
                 "backtracks": 2000,
-                "p50_ms": 11.176,
-                "p95_ms": 12.388,
-                "max_ms": 12.599
+                "p50_ms": 12.791,
+                "p95_ms": 13.378,
+                "max_ms": 13.451
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.6597,
                 "backtracks": 127,
-                "p50_ms": 3.943,
-                "p95_ms": 4.119,
-                "max_ms": 4.139
+                "p50_ms": 5.112,
+                "p95_ms": 5.505,
+                "max_ms": 5.508
               }
             }
           },
@@ -727,27 +727,27 @@
                 "priority_score": 1200,
                 "soft_score": -1.6667,
                 "backtracks": 0,
-                "p50_ms": 0.172,
-                "p95_ms": 0.221,
-                "max_ms": 0.23
+                "p50_ms": 0.247,
+                "p95_ms": 0.279,
+                "max_ms": 0.283
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 1300,
                 "soft_score": -1.6458,
                 "backtracks": 470,
-                "p50_ms": 3.737,
-                "p95_ms": 3.978,
-                "max_ms": 4.019
+                "p50_ms": 5.023,
+                "p95_ms": 6.88,
+                "max_ms": 7.154
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 1300,
                 "soft_score": -1.6458,
                 "backtracks": 71,
-                "p50_ms": 2.408,
-                "p95_ms": 2.713,
-                "max_ms": 2.754
+                "p50_ms": 3.47,
+                "p95_ms": 3.954,
+                "max_ms": 4.033
               }
             }
           },
@@ -759,27 +759,27 @@
                 "priority_score": 3010,
                 "soft_score": -3.6354,
                 "backtracks": 0,
-                "p50_ms": 0.317,
-                "p95_ms": 0.386,
-                "max_ms": 0.393
+                "p50_ms": 0.256,
+                "p95_ms": 0.258,
+                "max_ms": 0.258
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -1.7292,
                 "backtracks": 1400,
-                "p50_ms": 3.502,
-                "p95_ms": 4.1,
-                "max_ms": 4.178
+                "p50_ms": 7.007,
+                "p95_ms": 7.922,
+                "max_ms": 8.002
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -1.7292,
                 "backtracks": 33,
-                "p50_ms": 1.504,
-                "p95_ms": 1.54,
-                "max_ms": 1.542
+                "p50_ms": 1.891,
+                "p95_ms": 2.294,
+                "max_ms": 2.326
               }
             }
           }
@@ -794,11 +794,11 @@
         "strategies": {
           "GREEDY": {
             "latency": {
-              "mean_ms": 0.282,
-              "min_ms": 0.184,
-              "p50_ms": 0.243,
-              "p95_ms": 0.526,
-              "max_ms": 0.894
+              "mean_ms": 0.266,
+              "min_ms": 0.183,
+              "p50_ms": 0.244,
+              "p95_ms": 0.385,
+              "max_ms": 0.424
             },
             "avg_scheduled_tasks": 6.4,
             "avg_success_rate_pct": 32,
@@ -809,11 +809,11 @@
           },
           "BASIC_BACKTRACKING": {
             "latency": {
-              "mean_ms": 16.414,
-              "min_ms": 6.05,
-              "p50_ms": 16.769,
-              "p95_ms": 27.505,
-              "max_ms": 34.546
+              "mean_ms": 15.409,
+              "min_ms": 6.488,
+              "p50_ms": 15.654,
+              "p95_ms": 26.807,
+              "max_ms": 29.563
             },
             "avg_scheduled_tasks": 7.7,
             "avg_success_rate_pct": 38.5,
@@ -824,11 +824,11 @@
           },
           "BACKTRACKING": {
             "latency": {
-              "mean_ms": 81.527,
-              "min_ms": 57.885,
-              "p50_ms": 79.089,
-              "p95_ms": 119.918,
-              "max_ms": 135.741
+              "mean_ms": 78.637,
+              "min_ms": 49.687,
+              "p50_ms": 77.742,
+              "p95_ms": 102.948,
+              "max_ms": 110.248
             },
             "avg_scheduled_tasks": 8.2,
             "avg_success_rate_pct": 41,
@@ -858,8 +858,8 @@
             "avg_backtracks_basic": 2000,
             "avg_backtracks_backtracking": 1936.4,
             "backtrack_reduction_pct": 3.2,
-            "p50_speedup_factor": 0.21,
-            "p95_speedup_factor": 0.23
+            "p50_speedup_factor": 0.2,
+            "p95_speedup_factor": 0.26
           }
         },
         "seed_runs": [
@@ -871,27 +871,27 @@
                 "priority_score": 4200,
                 "soft_score": -0.7222,
                 "backtracks": 0,
-                "p50_ms": 0.217,
-                "p95_ms": 0.244,
-                "max_ms": 0.245
+                "p50_ms": 0.311,
+                "p95_ms": 0.371,
+                "max_ms": 0.379
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 7,
                 "priority_score": 3310,
                 "soft_score": -0.5476,
                 "backtracks": 2000,
-                "p50_ms": 17.372,
-                "p95_ms": 18.518,
-                "max_ms": 18.622
+                "p50_ms": 16.543,
+                "p95_ms": 19.74,
+                "max_ms": 20.188
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 7,
                 "priority_score": 3310,
                 "soft_score": -0.5119,
                 "backtracks": 2000,
-                "p50_ms": 62.414,
-                "p95_ms": 64.602,
-                "max_ms": 64.796
+                "p50_ms": 61.517,
+                "p95_ms": 62.007,
+                "max_ms": 62.078
               }
             }
           },
@@ -903,27 +903,27 @@
                 "priority_score": 6010,
                 "soft_score": -0.6369,
                 "backtracks": 0,
-                "p50_ms": 0.264,
-                "p95_ms": 0.309,
-                "max_ms": 0.315
+                "p50_ms": 0.219,
+                "p95_ms": 0.347,
+                "max_ms": 0.368
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 6020,
                 "soft_score": -0.6615,
                 "backtracks": 2000,
-                "p50_ms": 17.224,
-                "p95_ms": 18.647,
-                "max_ms": 18.785
+                "p50_ms": 12.723,
+                "p95_ms": 13.329,
+                "max_ms": 13.412
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 6020,
                 "soft_score": -0.651,
                 "backtracks": 2000,
-                "p50_ms": 82.677,
-                "p95_ms": 103.55,
-                "max_ms": 106.785
+                "p50_ms": 84.018,
+                "p95_ms": 88.453,
+                "max_ms": 89.058
               }
             }
           },
@@ -935,27 +935,27 @@
                 "priority_score": 5020,
                 "soft_score": -2.0714,
                 "backtracks": 0,
-                "p50_ms": 0.234,
-                "p95_ms": 0.242,
-                "max_ms": 0.242
+                "p50_ms": 0.238,
+                "p95_ms": 0.262,
+                "max_ms": 0.263
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 4140,
                 "soft_score": -0.5741,
                 "backtracks": 2000,
-                "p50_ms": 6.539,
-                "p95_ms": 6.891,
-                "max_ms": 6.941
+                "p50_ms": 7.896,
+                "p95_ms": 9.864,
+                "max_ms": 9.998
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 4140,
                 "soft_score": -0.5278,
                 "backtracks": 2000,
-                "p50_ms": 121.414,
-                "p95_ms": 133.841,
-                "max_ms": 135.741
+                "p50_ms": 105.122,
+                "p95_ms": 109.841,
+                "max_ms": 110.248
               }
             }
           },
@@ -967,27 +967,27 @@
                 "priority_score": 5010,
                 "soft_score": -2.2083,
                 "backtracks": 0,
-                "p50_ms": 0.239,
-                "p95_ms": 0.251,
-                "max_ms": 0.252
+                "p50_ms": 0.236,
+                "p95_ms": 0.278,
+                "max_ms": 0.285
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 4220,
                 "soft_score": -0.625,
                 "backtracks": 2000,
-                "p50_ms": 9.534,
-                "p95_ms": 10.741,
-                "max_ms": 10.892
+                "p50_ms": 10.212,
+                "p95_ms": 11.148,
+                "max_ms": 11.234
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 4310,
                 "soft_score": -2.1354,
                 "backtracks": 2000,
-                "p50_ms": 89.807,
-                "p95_ms": 93.644,
-                "max_ms": 93.969
+                "p50_ms": 99.274,
+                "p95_ms": 101.511,
+                "max_ms": 101.637
               }
             }
           },
@@ -999,27 +999,27 @@
                 "priority_score": 6100,
                 "soft_score": -2.1726,
                 "backtracks": 0,
-                "p50_ms": 0.24,
-                "p95_ms": 0.262,
-                "max_ms": 0.263
+                "p50_ms": 0.258,
+                "p95_ms": 0.293,
+                "max_ms": 0.296
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 5210,
                 "soft_score": -0.5833,
                 "backtracks": 2000,
-                "p50_ms": 26.691,
-                "p95_ms": 27.981,
-                "max_ms": 28.185
+                "p50_ms": 27.78,
+                "p95_ms": 29.458,
+                "max_ms": 29.563
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 5300,
                 "soft_score": -0.5417,
                 "backtracks": 2000,
-                "p50_ms": 89.976,
-                "p95_ms": 94.318,
-                "max_ms": 94.368
+                "p50_ms": 89.294,
+                "p95_ms": 90.341,
+                "max_ms": 90.481
               }
             }
           },
@@ -1031,27 +1031,27 @@
                 "priority_score": 6000,
                 "soft_score": -2.0972,
                 "backtracks": 0,
-                "p50_ms": 0.227,
-                "p95_ms": 0.332,
-                "max_ms": 0.35
+                "p50_ms": 0.291,
+                "p95_ms": 0.408,
+                "max_ms": 0.424
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 5120,
                 "soft_score": -2.125,
                 "backtracks": 2000,
-                "p50_ms": 15.545,
-                "p95_ms": 16.665,
-                "max_ms": 16.81
+                "p50_ms": 15.391,
+                "p95_ms": 16.234,
+                "max_ms": 16.306
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 4230,
                 "soft_score": -0.6111,
                 "backtracks": 2000,
-                "p50_ms": 75.239,
-                "p95_ms": 81.566,
-                "max_ms": 82.518
+                "p50_ms": 77.974,
+                "p95_ms": 78.89,
+                "max_ms": 79.03
               }
             }
           },
@@ -1063,27 +1063,27 @@
                 "priority_score": 3110,
                 "soft_score": -1.6833,
                 "backtracks": 0,
-                "p50_ms": 0.246,
-                "p95_ms": 0.368,
-                "max_ms": 0.388
+                "p50_ms": 0.221,
+                "p95_ms": 0.319,
+                "max_ms": 0.332
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 7,
                 "priority_score": 2230,
                 "soft_score": -0.1488,
                 "backtracks": 2000,
-                "p50_ms": 6.827,
-                "p95_ms": 7.259,
-                "max_ms": 7.322
+                "p50_ms": 7.064,
+                "p95_ms": 7.768,
+                "max_ms": 7.812
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 1350,
                 "soft_score": -0.0509,
                 "backtracks": 1364,
-                "p50_ms": 67.582,
-                "p95_ms": 90.578,
-                "max_ms": 94.507
+                "p50_ms": 69.352,
+                "p95_ms": 72.777,
+                "max_ms": 72.882
               }
             }
           },
@@ -1095,27 +1095,27 @@
                 "priority_score": 5200,
                 "soft_score": -1.5476,
                 "backtracks": 0,
-                "p50_ms": 0.457,
-                "p95_ms": 0.838,
-                "max_ms": 0.894
+                "p50_ms": 0.352,
+                "p95_ms": 0.388,
+                "max_ms": 0.388
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 5300,
                 "soft_score": -1.625,
                 "backtracks": 2000,
-                "p50_ms": 20.316,
-                "p95_ms": 32.688,
-                "max_ms": 34.546
+                "p50_ms": 16.917,
+                "p95_ms": 18.615,
+                "max_ms": 18.733
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 4410,
                 "soft_score": -0.037,
                 "backtracks": 2000,
-                "p50_ms": 85.588,
-                "p95_ms": 90.34,
-                "max_ms": 90.866
+                "p50_ms": 74.009,
+                "p95_ms": 76.249,
+                "max_ms": 76.622
               }
             }
           },
@@ -1127,27 +1127,27 @@
                 "priority_score": 7010,
                 "soft_score": -0.0938,
                 "backtracks": 0,
-                "p50_ms": 0.237,
-                "p95_ms": 0.276,
-                "max_ms": 0.281
+                "p50_ms": 0.215,
+                "p95_ms": 0.225,
+                "max_ms": 0.226
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 8,
                 "priority_score": 7100,
                 "soft_score": -0.0938,
                 "backtracks": 2000,
-                "p50_ms": 23.924,
-                "p95_ms": 27.306,
-                "max_ms": 27.47
+                "p50_ms": 19.9,
+                "p95_ms": 21.523,
+                "max_ms": 21.695
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 9,
                 "priority_score": 6120,
                 "soft_score": -0.0833,
                 "backtracks": 2000,
-                "p50_ms": 70.282,
-                "p95_ms": 72.445,
-                "max_ms": 72.813
+                "p50_ms": 74.714,
+                "p95_ms": 79.726,
+                "max_ms": 80.503
               }
             }
           },
@@ -1159,27 +1159,27 @@
                 "priority_score": 5000,
                 "soft_score": -0.6833,
                 "backtracks": 0,
-                "p50_ms": 0.246,
-                "p95_ms": 0.525,
-                "max_ms": 0.573
+                "p50_ms": 0.248,
+                "p95_ms": 0.308,
+                "max_ms": 0.314
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.625,
                 "backtracks": 2000,
-                "p50_ms": 17.13,
-                "p95_ms": 18.919,
-                "max_ms": 19.155
+                "p50_ms": 18.639,
+                "p95_ms": 20.902,
+                "max_ms": 21.149
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 6,
                 "priority_score": 4200,
                 "soft_score": -0.625,
                 "backtracks": 2000,
-                "p50_ms": 61.5,
-                "p95_ms": 65.869,
-                "max_ms": 66.494
+                "p50_ms": 49.896,
+                "p95_ms": 50.389,
+                "max_ms": 50.471
               }
             }
           }
@@ -1194,11 +1194,11 @@
         "strategies": {
           "GREEDY": {
             "latency": {
-              "mean_ms": 0.287,
-              "min_ms": 0.247,
-              "p50_ms": 0.27,
-              "p95_ms": 0.373,
-              "max_ms": 0.475
+              "mean_ms": 0.242,
+              "min_ms": 0.208,
+              "p50_ms": 0.236,
+              "p95_ms": 0.276,
+              "max_ms": 0.352
             },
             "avg_scheduled_tasks": 3.4,
             "avg_success_rate_pct": 11.3,
@@ -1209,11 +1209,11 @@
           },
           "BASIC_BACKTRACKING": {
             "latency": {
-              "mean_ms": 8.592,
-              "min_ms": 1.842,
-              "p50_ms": 7.493,
-              "p95_ms": 18.682,
-              "max_ms": 23.698
+              "mean_ms": 7.81,
+              "min_ms": 1.71,
+              "p50_ms": 6.83,
+              "p95_ms": 17.946,
+              "max_ms": 21.464
             },
             "avg_scheduled_tasks": 4.4,
             "avg_success_rate_pct": 14.7,
@@ -1224,11 +1224,11 @@
           },
           "BACKTRACKING": {
             "latency": {
-              "mean_ms": 6.29,
-              "min_ms": 1.785,
-              "p50_ms": 5.509,
-              "p95_ms": 13.469,
-              "max_ms": 17.508
+              "mean_ms": 5.753,
+              "min_ms": 1.599,
+              "p50_ms": 4.835,
+              "p95_ms": 14.038,
+              "max_ms": 14.224
             },
             "avg_scheduled_tasks": 4.3,
             "avg_success_rate_pct": 14.3,
@@ -1258,8 +1258,8 @@
             "avg_backtracks_basic": 976.2,
             "avg_backtracks_backtracking": 133.9,
             "backtrack_reduction_pct": 86.3,
-            "p50_speedup_factor": 1.36,
-            "p95_speedup_factor": 1.39
+            "p50_speedup_factor": 1.41,
+            "p95_speedup_factor": 1.28
           }
         },
         "seed_runs": [
@@ -1271,27 +1271,27 @@
                 "priority_score": 1200,
                 "soft_score": -0.7778,
                 "backtracks": 0,
-                "p50_ms": 0.264,
-                "p95_ms": 0.308,
-                "max_ms": 0.315
+                "p50_ms": 0.216,
+                "p95_ms": 0.243,
+                "max_ms": 0.247
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 3,
                 "priority_score": 1200,
                 "soft_score": -0.6667,
                 "backtracks": 185,
-                "p50_ms": 3.999,
-                "p95_ms": 4.319,
-                "max_ms": 4.374
+                "p50_ms": 3.603,
+                "p95_ms": 3.691,
+                "max_ms": 3.703
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 3,
                 "priority_score": 1200,
                 "soft_score": -0.6667,
                 "backtracks": 52,
-                "p50_ms": 3.132,
-                "p95_ms": 3.241,
-                "max_ms": 3.249
+                "p50_ms": 2.658,
+                "p95_ms": 2.901,
+                "max_ms": 2.931
               }
             }
           },
@@ -1303,27 +1303,27 @@
                 "priority_score": 4000,
                 "soft_score": -0.6875,
                 "backtracks": 0,
-                "p50_ms": 0.316,
-                "p95_ms": 0.454,
-                "max_ms": 0.475
+                "p50_ms": 0.22,
+                "p95_ms": 0.288,
+                "max_ms": 0.3
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 4100,
                 "soft_score": -0.6,
                 "backtracks": 1020,
-                "p50_ms": 11.399,
-                "p95_ms": 11.648,
-                "max_ms": 11.685
+                "p50_ms": 9.598,
+                "p95_ms": 10.711,
+                "max_ms": 10.814
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 4000,
                 "soft_score": -0.5,
                 "backtracks": 186,
-                "p50_ms": 6.025,
-                "p95_ms": 6.647,
-                "max_ms": 6.746
+                "p50_ms": 6.095,
+                "p95_ms": 6.516,
+                "max_ms": 6.538
               }
             }
           },
@@ -1335,27 +1335,27 @@
                 "priority_score": 3100,
                 "soft_score": -0.6875,
                 "backtracks": 0,
-                "p50_ms": 0.25,
-                "p95_ms": 0.265,
-                "max_ms": 0.267
+                "p50_ms": 0.253,
+                "p95_ms": 0.271,
+                "max_ms": 0.272
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -0.5667,
                 "backtracks": 2000,
-                "p50_ms": 11.39,
-                "p95_ms": 11.77,
-                "max_ms": 11.828
+                "p50_ms": 10.106,
+                "p95_ms": 11.972,
+                "max_ms": 12.291
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -0.5667,
                 "backtracks": 177,
-                "p50_ms": 9.371,
-                "p95_ms": 11.206,
-                "max_ms": 11.506
+                "p50_ms": 8.502,
+                "p95_ms": 8.963,
+                "max_ms": 8.994
               }
             }
           },
@@ -1367,27 +1367,27 @@
                 "priority_score": 3010,
                 "soft_score": -0.7083,
                 "backtracks": 0,
-                "p50_ms": 0.267,
-                "p95_ms": 0.287,
-                "max_ms": 0.29
+                "p50_ms": 0.244,
+                "p95_ms": 0.264,
+                "max_ms": 0.268
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 3010,
                 "soft_score": -0.6146,
                 "backtracks": 446,
-                "p50_ms": 3.355,
-                "p95_ms": 3.48,
-                "max_ms": 3.484
+                "p50_ms": 3.262,
+                "p95_ms": 3.669,
+                "max_ms": 3.695
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 3010,
                 "soft_score": -0.6146,
                 "backtracks": 46,
-                "p50_ms": 2.552,
-                "p95_ms": 3.127,
-                "max_ms": 3.157
+                "p50_ms": 2.215,
+                "p95_ms": 2.539,
+                "max_ms": 2.589
               }
             }
           },
@@ -1399,27 +1399,27 @@
                 "priority_score": 4000,
                 "soft_score": -0.6667,
                 "backtracks": 0,
-                "p50_ms": 0.261,
-                "p95_ms": 0.392,
-                "max_ms": 0.415
+                "p50_ms": 0.226,
+                "p95_ms": 0.228,
+                "max_ms": 0.229
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 3020,
                 "soft_score": -0.7333,
                 "backtracks": 1974,
-                "p50_ms": 13.099,
-                "p95_ms": 14.75,
-                "max_ms": 14.939
+                "p50_ms": 11.639,
+                "p95_ms": 11.784,
+                "max_ms": 11.802
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 3020,
                 "soft_score": -0.7583,
                 "backtracks": 219,
-                "p50_ms": 10.754,
-                "p95_ms": 11.601,
-                "max_ms": 11.64
+                "p50_ms": 10.009,
+                "p95_ms": 11.223,
+                "max_ms": 11.335
               }
             }
           },
@@ -1431,27 +1431,27 @@
                 "priority_score": 3010,
                 "soft_score": -2.3125,
                 "backtracks": 0,
-                "p50_ms": 0.273,
-                "p95_ms": 0.284,
-                "max_ms": 0.285
+                "p50_ms": 0.252,
+                "p95_ms": 0.273,
+                "max_ms": 0.275
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2210,
                 "soft_score": -0.6667,
                 "backtracks": 2000,
-                "p50_ms": 18.758,
-                "p95_ms": 22.969,
-                "max_ms": 23.698
+                "p50_ms": 18.332,
+                "p95_ms": 21.058,
+                "max_ms": 21.464
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2210,
                 "soft_score": -0.6667,
                 "backtracks": 357,
-                "p50_ms": 15.133,
-                "p95_ms": 17.429,
-                "max_ms": 17.508
+                "p50_ms": 14.042,
+                "p95_ms": 14.197,
+                "max_ms": 14.224
               }
             }
           },
@@ -1463,27 +1463,27 @@
                 "priority_score": 2010,
                 "soft_score": -2.2083,
                 "backtracks": 0,
-                "p50_ms": 0.297,
-                "p95_ms": 0.358,
-                "max_ms": 0.368
+                "p50_ms": 0.227,
+                "p95_ms": 0.257,
+                "max_ms": 0.261
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 1030,
                 "soft_score": -0.5313,
                 "backtracks": 235,
-                "p50_ms": 1.951,
-                "p95_ms": 2.131,
-                "max_ms": 2.149
+                "p50_ms": 2.171,
+                "p95_ms": 2.439,
+                "max_ms": 2.44
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 1030,
                 "soft_score": -0.5313,
                 "backtracks": 54,
-                "p50_ms": 2.362,
-                "p95_ms": 2.995,
-                "max_ms": 3.077
+                "p50_ms": 1.738,
+                "p95_ms": 1.802,
+                "max_ms": 1.813
               }
             }
           },
@@ -1495,27 +1495,27 @@
                 "priority_score": 2000,
                 "soft_score": -3.875,
                 "backtracks": 0,
-                "p50_ms": 0.254,
-                "p95_ms": 0.265,
-                "max_ms": 0.267
+                "p50_ms": 0.239,
+                "p95_ms": 0.261,
+                "max_ms": 0.263
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 2110,
                 "soft_score": -0.5938,
                 "backtracks": 610,
-                "p50_ms": 7.493,
-                "p95_ms": 7.957,
-                "max_ms": 8.004
+                "p50_ms": 6.83,
+                "p95_ms": 7.468,
+                "max_ms": 7.489
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 2110,
                 "soft_score": -0.5938,
                 "backtracks": 110,
-                "p50_ms": 4.996,
-                "p95_ms": 5.501,
-                "max_ms": 5.571
+                "p50_ms": 4.653,
+                "p95_ms": 6.232,
+                "max_ms": 6.51
               }
             }
           },
@@ -1527,27 +1527,27 @@
                 "priority_score": 3000,
                 "soft_score": -0.7083,
                 "backtracks": 0,
-                "p50_ms": 0.276,
-                "p95_ms": 0.325,
-                "max_ms": 0.333
+                "p50_ms": 0.246,
+                "p95_ms": 0.337,
+                "max_ms": 0.352
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -0.6667,
                 "backtracks": 916,
-                "p50_ms": 6.897,
-                "p95_ms": 9.791,
-                "max_ms": 10.156
+                "p50_ms": 6.909,
+                "p95_ms": 8.21,
+                "max_ms": 8.299
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 5,
                 "priority_score": 2120,
                 "soft_score": -0.6667,
                 "backtracks": 112,
-                "p50_ms": 5.712,
-                "p95_ms": 6.062,
-                "max_ms": 6.112
+                "p50_ms": 5.287,
+                "p95_ms": 6.072,
+                "max_ms": 6.161
               }
             }
           },
@@ -1559,27 +1559,27 @@
                 "priority_score": 2100,
                 "soft_score": -2.1806,
                 "backtracks": 0,
-                "p50_ms": 0.293,
-                "p95_ms": 0.36,
-                "max_ms": 0.371
+                "p50_ms": 0.239,
+                "p95_ms": 0.25,
+                "max_ms": 0.251
               },
               "BASIC_BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 2200,
                 "soft_score": -0.6042,
                 "backtracks": 376,
-                "p50_ms": 5.583,
-                "p95_ms": 6.108,
-                "max_ms": 6.148
+                "p50_ms": 4.462,
+                "p95_ms": 5.585,
+                "max_ms": 5.708
               },
               "BACKTRACKING": {
                 "scheduled_tasks": 4,
                 "priority_score": 2200,
                 "soft_score": -0.6042,
                 "backtracks": 26,
-                "p50_ms": 1.847,
-                "p95_ms": 2.047,
-                "max_ms": 2.081
+                "p50_ms": 2.021,
+                "p95_ms": 2.515,
+                "max_ms": 2.551
               }
             }
           }
@@ -1608,43 +1608,43 @@
       },
       "overall_latency": {
         "GREEDY": {
-          "mean_ms": 0.26,
-          "min_ms": 0.154,
-          "p50_ms": 0.251,
-          "p95_ms": 0.39,
-          "max_ms": 0.894
+          "mean_ms": 0.236,
+          "min_ms": 0.156,
+          "p50_ms": 0.232,
+          "p95_ms": 0.333,
+          "max_ms": 0.424
         },
         "BASIC_BACKTRACKING": {
-          "mean_ms": 12.108,
-          "min_ms": 1.842,
-          "p50_ms": 11.268,
-          "p95_ms": 24.418,
-          "max_ms": 34.546
+          "mean_ms": 11.691,
+          "min_ms": 1.71,
+          "p50_ms": 10.413,
+          "p95_ms": 22.503,
+          "max_ms": 29.563
         },
         "BACKTRACKING": {
-          "mean_ms": 30.582,
-          "min_ms": 1.385,
-          "p50_ms": 6.223,
-          "p95_ms": 94.375,
-          "max_ms": 135.741
+          "mean_ms": 29.6,
+          "min_ms": 1.599,
+          "p50_ms": 6.322,
+          "p95_ms": 97.908,
+          "max_ms": 110.248
         }
       }
     }
   },
   "analysis": {
-    "summary": "Trên môi trường 12th Gen Intel(R) Core(TM) i3-1215U (v24.11.1, win32 x64), BACKTRACKING (MRV+FC) đạt T3 chênh +15% tỷ lệ xếp lịch so với GREEDY; trên 30 tổ hợp đa hạt giống Part B đạt 26 thắng / 4 hòa / 0 thua theo số nhiệm vụ xếp được (+38 tasks) và giảm 51.7% số lần quay lui trung bình so với BASIC_BACKTRACKING. Độ trễ đỉnh quan sát được (peak p95 / max): GREEDY 0.821 / 0.894 ms, BASIC_BACKTRACKING 78 / 104.545 ms, BACKTRACKING 130.896 / 135.741 ms.",
+    "summary": "Trên môi trường 12th Gen Intel(R) Core(TM) i3-1215U (v24.11.1, win32 x64), BACKTRACKING (MRV+FC) đạt T3 chênh +15% tỷ lệ xếp lịch so với GREEDY; trên 30 tổ hợp đa hạt giống Part B đạt 26 thắng / 4 hòa / 0 thua theo số nhiệm vụ xếp được (+38 tasks) và giảm 51.7% số lần quay lui trung bình so với BASIC_BACKTRACKING. Độ trễ đỉnh quan sát được (peak p95 / max): GREEDY 1.013 / 1.029 ms, BASIC_BACKTRACKING 70.27 / 75.472 ms, BACKTRACKING 110.594 / 111.376 ms.",
     "observed_peak_latency": {
       "GREEDY": {
-        "max_p95_ms": 0.821,
-        "max_ms": 0.894
+        "max_p95_ms": 1.013,
+        "max_ms": 1.029
       },
       "BASIC_BACKTRACKING": {
-        "max_p95_ms": 78,
-        "max_ms": 104.545
+        "max_p95_ms": 70.27,
+        "max_ms": 75.472
       },
       "BACKTRACKING": {
-        "max_p95_ms": 130.896,
-        "max_ms": 135.741
+        "max_p95_ms": 110.594,
+        "max_ms": 111.376
       }
     }
   }
