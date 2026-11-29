@@ -67,6 +67,8 @@ interface SearchState {
   bestAssigned: PlanBlock[];
   bestScore: ScheduleScoreBreakdown | null;
   backtrackCount: number;
+  dayFormatter: Intl.DateTimeFormat;
+  breakCache: Map<string, { start: number; end: number }>;
 }
 
 export function clock(value: Date | string): string {
@@ -165,11 +167,22 @@ export function freeWindows(windows: Interval[], occupied: Interval[], location:
   }));
 }
 
+function createDayFormatter(timezone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
+
 function evaluateScheduleScoreWithMap(
   taskById: Map<string, PlanningTask>,
   assignedTaskIds: Set<string>,
   blocks: PlanBlock[],
   settings: PlanningSettings,
+  dayFormatter = createDayFormatter(settings.timezone),
+  breakCache = new Map<string, { start: number; end: number }>(),
 ): ScheduleScoreBreakdown {
   const lastBlockEndByTask = new Map<string, number>();
   for (const block of blocks) {
@@ -200,7 +213,6 @@ function evaluateScheduleScoreWithMap(
   const fragmentCount = Math.max(0, blocks.length - scheduledTaskCount);
 
   const sortedBlocks = [...blocks].sort((a, b) => +a.startTime - +b.startTime || +a.endTime - +b.endTime);
-  const breakCache = new Map<string, { start: number; end: number }>();
   const getBreakRange = (dayKey: string) => {
     let cached = breakCache.get(dayKey);
     if (!cached) {
@@ -226,8 +238,8 @@ function evaluateScheduleScoreWithMap(
       const currMinutes = (+curr.endTime - +curr.startTime) / MINUTE;
 
       if (gapMinutes > 60) {
-        const prevDay = formatInTimeZone(prev.endTime, settings.timezone, 'yyyy-MM-dd');
-        const currDay = formatInTimeZone(curr.startTime, settings.timezone, 'yyyy-MM-dd');
+        const prevDay = dayFormatter.format(prev.endTime);
+        const currDay = dayFormatter.format(curr.startTime);
         if (prevDay === currDay) {
           const breakRange = getBreakRange(currDay);
           const spansBreak = +prev.endTime <= breakRange.start && +curr.startTime >= breakRange.end;
@@ -500,7 +512,18 @@ function createSearchState(
     bestAssigned: [],
     bestScore: null,
     backtrackCount: 0,
+    dayFormatter: createDayFormatter(user.timezone),
+    breakCache: new Map(),
   };
+}
+
+function sumAssignedPriority(taskById: Map<string, PlanningTask>, assignedTaskIds: Set<string>): number {
+  let total = 0;
+  for (const taskId of assignedTaskIds) {
+    const task = taskById.get(taskId);
+    if (task) total += PRIORITY_WEIGHTS[task.priority];
+  }
+  return total;
 }
 
 function recordIfBetter(
@@ -508,10 +531,23 @@ function recordIfBetter(
   assigned: PlanBlock[],
   assignedTaskIds: Set<string>,
 ): void {
-  if (state.bestScore !== null && assignedTaskIds.size < state.bestScore.scheduledTaskCount) {
-    return;
+  if (state.bestScore !== null) {
+    if (assignedTaskIds.size < state.bestScore.scheduledTaskCount) return;
+    if (
+      assignedTaskIds.size === state.bestScore.scheduledTaskCount &&
+      sumAssignedPriority(state.taskById, assignedTaskIds) < state.bestScore.priorityScore
+    ) {
+      return;
+    }
   }
-  const score = evaluateScheduleScoreWithMap(state.taskById, assignedTaskIds, assigned, state.user);
+  const score = evaluateScheduleScoreWithMap(
+    state.taskById,
+    assignedTaskIds,
+    assigned,
+    state.user,
+    state.dayFormatter,
+    state.breakCache,
+  );
   if (isBetterSchedule(score, state.bestScore)) {
     state.bestAssigned = [...assigned];
     state.bestScore = score;
@@ -596,7 +632,7 @@ export function buildPlanBasicBacktracking(
 ): Plan {
   const { user, from, to } = input;
   const windows = allowedWindows(user, from, to);
-  const maxBacktracks = options?.maxBacktracks ?? 2000;
+  const maxBacktracks = Math.max(0, options?.maxBacktracks ?? 2000);
   const { candidateTasks, unscheduled } = prepareTasks(input);
   const activeTasks = filterViableTasks(candidateTasks, windows, input.occupied, user, unscheduled);
   const state = createSearchState(input.tasks, user, maxBacktracks);
@@ -612,7 +648,7 @@ export function buildPlanBasicBacktracking(
     if (assignedTaskIds.size === activeTasks.length) {
       return true;
     }
-    if (idx >= activeTasks.length || state.backtrackCount >= state.maxBacktracks) {
+    if (idx >= activeTasks.length) {
       return false;
     }
 
@@ -620,23 +656,27 @@ export function buildPlanBasicBacktracking(
     const free = freeWindows(windows, occupied, item.location, user.travelMinutes);
     const candidateVals = getCandidateValues(item, free, user);
 
-    for (const val of candidateVals) {
-      if (state.backtrackCount >= state.maxBacktracks) break;
+    for (let i = 0; i < candidateVals.length; i++) {
+      if (i > 0) {
+        if (state.backtrackCount >= state.maxBacktracks) break;
+        state.backtrackCount++;
+      }
 
+      const val = candidateVals[i];
       applyBlocks(assigned, assignedTaskIds, occupied, item.task.id, val);
       const success = search(idx + 1, assigned, assignedTaskIds, occupied);
       if (success) return true;
 
       revertBlocks(assigned, assignedTaskIds, occupied, item.task.id, val.length);
-      if (state.backtrackCount >= state.maxBacktracks) break;
-      state.backtrackCount++;
     }
 
-    // Max-CSP fallback: skip this task when earlier placement blocks a larger/better subset.
-    if (state.backtrackCount < state.maxBacktracks) {
-      if (search(idx + 1, assigned, assignedTaskIds, occupied)) {
-        return true;
-      }
+    // Max-CSP fallback: advance without budget cost if no candidates exist at this state;
+    // otherwise consume 1 backtrack to try skipping this task (cannot form a complete schedule).
+    if (candidateVals.length === 0) {
+      search(idx + 1, assigned, assignedTaskIds, occupied);
+    } else if (state.backtrackCount < state.maxBacktracks) {
+      state.backtrackCount++;
+      search(idx + 1, assigned, assignedTaskIds, occupied);
     }
 
     return false;
@@ -653,7 +693,7 @@ export function buildPlanBasicBacktracking(
  * Pure planning (CSP Heuristic Backtracking): priority-tiered MRV variable selection
  * (`HIGH > MEDIUM > LOW`, then MRV `|D(x)|` -> EDF -> remaining DESC -> createdAt -> id`),
  * EDF value ordering, Forward Checking, admissible capacity upper-bound pruning, and
- * lexicographic Max-CSP fallback via `evaluateScheduleScore`.
+ * lexicographic Max-CSP fallback (including intra-tier skip branching) via `evaluateScheduleScore`.
  *
  * Stopping contract: stops immediately upon finding the first complete schedule
  * (`assignedTaskIds.size === activeTasks.length`) or when `backtrackCount >= maxBacktracks`.
@@ -666,12 +706,12 @@ export function buildPlanBacktracking(
 ): Plan {
   const { user, from, to } = input;
   const windows = allowedWindows(user, from, to);
-  const maxBacktracks = options?.maxBacktracks ?? 2000;
+  const maxBacktracks = Math.max(0, options?.maxBacktracks ?? 2000);
   const { candidateTasks, unscheduled } = prepareTasks(input);
   const activeTasks = filterViableTasks(candidateTasks, windows, input.occupied, user, unscheduled);
   const state = createSearchState(input.tasks, user, maxBacktracks);
 
-  function maxTasksFittingCapacity(schedulable: PreparedTask[], occupied: Interval[]): number {
+  function computeRawFreeMinutes(schedulable: PreparedTask[], occupied: Interval[]): number {
     let maxDeadline = -Infinity;
     for (const item of schedulable) {
       if (+item.task.deadline > maxDeadline) maxDeadline = +item.task.deadline;
@@ -680,6 +720,10 @@ export function buildPlanBacktracking(
     for (const slot of freeIntervalsMs(windows, occupied, null, 0, maxDeadline)) {
       freeMinutes += Math.floor((slot.endMs - slot.startMs) / MINUTE);
     }
+    return freeMinutes;
+  }
+
+  function maxTasksInFreeMinutes(schedulable: PreparedTask[], freeMinutes: number): number {
     const durations = schedulable.map(item => item.remaining).sort((a, b) => a - b);
     let used = 0;
     let count = 0;
@@ -689,6 +733,30 @@ export function buildPlanBacktracking(
       count++;
     }
     return count;
+  }
+
+  function canReachBest(
+    candidates: PreparedTask[],
+    assignedCount: number,
+    assignedPriority: number,
+    freeMinutes: number,
+    best: ScheduleScoreBreakdown | null,
+  ): boolean {
+    if (!best || best.scheduledTaskCount === 0) return candidates.length > 0;
+    if (assignedCount + candidates.length < best.scheduledTaskCount) return false;
+    const maxTasks = Math.min(candidates.length, maxTasksInFreeMinutes(candidates, freeMinutes));
+    const upperCount = assignedCount + maxTasks;
+    if (upperCount < best.scheduledTaskCount) return false;
+    if (upperCount === best.scheduledTaskCount) {
+      // `candidates` preserves priority order (HIGH -> MEDIUM -> LOW), so summing the first
+      // `maxTasks` weights gives a sound upper bound on any subset of size <= maxTasks.
+      let maxAddPriority = 0;
+      for (let i = 0; i < maxTasks; i++) {
+        maxAddPriority += PRIORITY_WEIGHTS[candidates[i].task.priority];
+      }
+      if (assignedPriority + maxAddPriority < best.priorityScore) return false;
+    }
+    return true;
   }
 
   function search(
@@ -701,9 +769,6 @@ export function buildPlanBacktracking(
 
     if (assignedTaskIds.size === activeTasks.length) {
       return true;
-    }
-    if (state.backtrackCount >= state.maxBacktracks) {
-      return false;
     }
 
     // Forward Checking: compute full domains only for the highest non-empty priority tier,
@@ -756,14 +821,20 @@ export function buildPlanBacktracking(
       }
     }
 
-    const bestScheduledCount = state.bestScore?.scheduledTaskCount ?? 0;
-
-    // Branch & Bound pruning: prune if no tasks remain schedulable or upper bound cannot reach best.
-    if (tierCandidates.length === 0 || assignedTaskIds.size + schedulable.length < bestScheduledCount) {
+    if (tierCandidates.length === 0) {
       return false;
     }
-    if (bestScheduledCount > 0 && assignedTaskIds.size + maxTasksFittingCapacity(schedulable, occupied) < bestScheduledCount) {
-      return false;
+
+    const assignedPriority = sumAssignedPriority(state.taskById, assignedTaskIds);
+    let cachedFreeMinutes: number | null = null;
+    if (state.bestScore !== null && state.bestScore.scheduledTaskCount > 0) {
+      if (assignedTaskIds.size + schedulable.length < state.bestScore.scheduledTaskCount) {
+        return false;
+      }
+      cachedFreeMinutes = computeRawFreeMinutes(schedulable, occupied);
+      if (!canReachBest(schedulable, assignedTaskIds.size, assignedPriority, cachedFreeMinutes, state.bestScore)) {
+        return false;
+      }
     }
 
     // MRV inside the highest non-empty priority tier (preserves HIGH > MEDIUM > LOW).
@@ -787,16 +858,31 @@ export function buildPlanBacktracking(
       : templateVals.map(blocks => blocks.map(b => ({ ...b, taskId: chosen.task.id, taskTitle: chosen.task.title })));
     const nextUnassigned = unassigned.filter(it => it.task.id !== chosen.task.id);
 
-    for (const val of candidateVals) {
-      if (state.backtrackCount >= state.maxBacktracks) break;
+    for (let i = 0; i < candidateVals.length; i++) {
+      if (i > 0) {
+        if (state.backtrackCount >= state.maxBacktracks) break;
+        state.backtrackCount++;
+      }
 
+      const val = candidateVals[i];
       applyBlocks(assigned, assignedTaskIds, occupied, chosen.task.id, val);
       const success = search(assigned, assignedTaskIds, occupied, nextUnassigned);
       if (success) return true;
 
       revertBlocks(assigned, assignedTaskIds, occupied, chosen.task.id, val.length);
-      if (state.backtrackCount >= state.maxBacktracks) break;
-      state.backtrackCount++;
+    }
+
+    // Max-CSP skip branch: try skipping `chosen` when its assignments yield no complete schedule,
+    // provided backtrack budget remains and skipping can still tie or beat bestScore.
+    if (state.backtrackCount < state.maxBacktracks) {
+      const remainingAfterSkip = schedulable.filter(it => it.task.id !== chosen.task.id);
+      if (remainingAfterSkip.length > 0) {
+        const freeMinutes = cachedFreeMinutes ?? computeRawFreeMinutes(remainingAfterSkip, occupied);
+        if (canReachBest(remainingAfterSkip, assignedTaskIds.size, assignedPriority, freeMinutes, state.bestScore)) {
+          state.backtrackCount++;
+          search(assigned, assignedTaskIds, occupied, remainingAfterSkip);
+        }
+      }
     }
 
     return false;

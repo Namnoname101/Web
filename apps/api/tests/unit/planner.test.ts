@@ -143,4 +143,117 @@ describe('student-controlled scheduling invariants', () => {
     expect(wholeScore.fragmentCount).toBe(0);
     expect(wholeScore.softScore).toBeGreaterThan(splitScore.softScore);
   });
+  it('U16: enforces exact maxBacktracks budget for 0 (forward pass) and 1 (second alternative)', () => {
+    for (const strategy of ['BACKTRACKING', 'BASIC_BACKTRACKING'] as const) {
+      const zeroBudget = buildPlan(
+        {
+          user,
+          from: at('08:00'),
+          to: at('10:00'),
+          tasks: [task('solo', 60, { priority: 'HIGH', deadline: at('10:00'), isSplittable: false })],
+          occupied: [],
+          existingBlocks: [],
+        },
+        { strategy, maxBacktracks: 0 },
+      );
+      expect(zeroBudget.blocks).toHaveLength(1);
+      expect(zeroBudget.unscheduled).toHaveLength(0);
+      expect(zeroBudget.backtracks).toBe(0);
+
+      const oneBudget = buildPlan(
+        {
+          user,
+          from: at('08:00'),
+          to: at('10:00'),
+          tasks: [
+            task('task-flexible', 60, { priority: 'HIGH', deadline: at('10:00'), isSplittable: false }),
+            task('task-tight', 60, { priority: 'MEDIUM', deadline: at('09:00'), isSplittable: false }),
+          ],
+          occupied: [],
+          existingBlocks: [],
+        },
+        { strategy, maxBacktracks: 1 },
+      );
+      expect(oneBudget.blocks).toHaveLength(2);
+      expect(oneBudget.unscheduled).toHaveLength(0);
+      expect(oneBudget.backtracks).toBe(1);
+    }
+  });
+  it('U17: BACKTRACKING skips blocking intra-tier task to maximize scheduledTaskCount and priorityScore', () => {
+    const result = buildPlan(
+      {
+        user,
+        from: at('08:00'),
+        to: at('10:00'),
+        tasks: [
+          task('big', 120, { priority: 'HIGH', deadline: at('10:00'), isSplittable: false }),
+          task('s1', 60, { priority: 'HIGH', deadline: at('10:00'), isSplittable: false }),
+          task('s2', 60, { priority: 'HIGH', deadline: at('10:00'), isSplittable: false }),
+        ],
+        occupied: [],
+        existingBlocks: [],
+      },
+      { strategy: 'BACKTRACKING' },
+    );
+    expect(result.blocks.map(b => b.taskId).sort()).toEqual(['s1', 's2']);
+    expect(result.unscheduled).toMatchObject([{ taskId: 'big', reason: 'INSUFFICIENT_TIME' }]);
+  });
+  it('U18: evaluateScheduleScore counts same-day non-break large gaps and long streaks > 120m', () => {
+    const t1 = task('t1', 30, { priority: 'HIGH', deadline: at('22:00') });
+    const t2 = task('t2', 30, { priority: 'MEDIUM', deadline: at('22:00') });
+    const t3 = task('t3', 60, { priority: 'HIGH', deadline: at('22:00') });
+    const t4 = task('t4', 60, { priority: 'MEDIUM', deadline: at('22:00') });
+
+    // Non-break 90m morning gap (07:30 -> 09:00) counts as 1 largeGapCount
+    const morningGapScore = evaluateScheduleScore(
+      [t1, t2],
+      new Set(['t1', 't2']),
+      [
+        { taskId: 't1', taskTitle: 't1', startTime: at('07:00'), endTime: at('07:30'), location: null },
+        { taskId: 't2', taskTitle: 't2', startTime: at('09:00'), endTime: at('09:30'), location: null },
+      ],
+      user,
+    );
+    expect(morningGapScore.largeGapCount).toBe(1);
+    expect(morningGapScore.longStreakCount).toBe(0);
+
+    // 90m gap spanning configured break 11:30..13:00 counts as 0 largeGapCount
+    const lunchGapScore = evaluateScheduleScore(
+      [t1, t2],
+      new Set(['t1', 't2']),
+      [
+        { taskId: 't1', taskTitle: 't1', startTime: at('11:00'), endTime: at('11:30'), location: null },
+        { taskId: 't2', taskTitle: 't2', startTime: at('13:00'), endTime: at('13:30'), location: null },
+      ],
+      user,
+    );
+    expect(lunchGapScore.largeGapCount).toBe(0);
+
+    // Consecutive blocks with < 10m gaps totaling 150m (> 120m) count as 1 longStreakCount
+    const streakScore = evaluateScheduleScore(
+      [t3, t4, t1],
+      new Set(['t3', 't4', 't1']),
+      [
+        { taskId: 't3', taskTitle: 't3', startTime: at('07:00'), endTime: at('08:00'), location: null },
+        { taskId: 't4', taskTitle: 't4', startTime: at('08:05'), endTime: at('09:05'), location: null },
+        { taskId: 't1', taskTitle: 't1', startTime: at('09:10'), endTime: at('09:40'), location: null },
+      ],
+      user,
+    );
+    expect(streakScore.longStreakCount).toBe(1);
+    expect(streakScore.largeGapCount).toBe(0);
+
+    // 10m break resets streak so 60m + 90m stays <= 120m per run
+    const brokenStreakScore = evaluateScheduleScore(
+      [t3, t4, t1],
+      new Set(['t3', 't4', 't1']),
+      [
+        { taskId: 't3', taskTitle: 't3', startTime: at('07:00'), endTime: at('08:00'), location: null },
+        { taskId: 't4', taskTitle: 't4', startTime: at('08:10'), endTime: at('09:10'), location: null },
+        { taskId: 't1', taskTitle: 't1', startTime: at('09:15'), endTime: at('09:45'), location: null },
+      ],
+      user,
+    );
+    expect(brokenStreakScore.longStreakCount).toBe(0);
+  });
 });
