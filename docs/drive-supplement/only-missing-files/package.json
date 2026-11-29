@@ -1,0 +1,19 @@
+{
+  "name": "csp-backtracking-missing-files-supplement",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Missing test files and lockfile supplement for the 28/11 progress review (to be paired with planner.ts from 29/11).",
+  "scripts": {
+    "test": "vitest run --reporter=verbose"
+  },
+  "dependencies": {
+    "date-fns": "^4.4.0",
+    "date-fns-tz": "^3.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}
