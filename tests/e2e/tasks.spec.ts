@@ -61,7 +61,7 @@ test('Tasks show deadline order, true scheduling state, filters, responsive layo
     await expect(drawer).toBeFocused(); await drawer.press('Shift+Tab');
     await expect(drawer.getByRole('button', { name: 'Tạo công việc' })).toBeFocused();
     await page.keyboard.press('Tab'); await expect(drawer.getByRole('button', { name: 'Đóng / Close' })).toBeFocused();
-    const splitLabel = drawer.locator('.task-split');
+    const splitLabel = drawer.locator('.task-split-card');
     expect(await splitLabel.evaluate(element => {
       const rect = element.getBoundingClientRect();
       return rect.width >= 44 && rect.height >= 44;
@@ -73,12 +73,12 @@ test('Tasks show deadline order, true scheduling state, filters, responsive layo
     await expect(drawer.getByRole('checkbox')).toBeChecked();
     await drawer.getByRole('button', { name: '1,5 giờ', exact: true }).click();
     await expect(drawer.getByLabel('Thời lượng dự kiến')).toHaveValue('90');
-    await drawer.locator('.task-drawer-body').evaluate(el => { el.scrollTop = 0; });
+    await drawer.locator('.task-form-body').evaluate(el => { el.scrollTop = 0; });
     await page.screenshot({ animations: 'disabled', path: info.outputPath(`task-create-${width}.png`), fullPage: false });
     await captureSpacingEvidence(page, info, `task-create-spacing-${width}`);
     await page.setViewportSize({ width, height: 500 });
     await drawer.getByLabel('Ghi chú', { exact: false }).scrollIntoViewIfNeeded();
-    await expect.poll(() => drawer.locator('.task-drawer-body').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => drawer.locator('.task-form-body').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await expect(drawer.getByRole('button', { name: 'Tạo công việc' })).toBeInViewport();
     await page.keyboard.press('Escape'); await expect(drawer).toBeHidden(); await expect(create).toBeFocused();
     await page.setViewportSize({ width, height: 900 });
@@ -167,7 +167,7 @@ test('Task create, edit, completion and reopening use real APIs; refresh failure
   await editor.getByLabel('Ghi chú', { exact: false }).fill('  Ghi chú giữ nguyên\nDòng thứ hai  ');
   await editor.getByLabel('Địa điểm học').fill('');
   await editor.getByRole('button', { name: '30 phút', exact: true }).click();
-  await editor.getByLabel('Độ ưu tiên').selectOption('LOW');
+  await editor.getByRole('radio', { name: 'Thấp' }).click();
   await editor.getByRole('checkbox').uncheck();
   const actualDeadline = await editor.getByRole('textbox', { name: /^Deadline/ }).inputValue();
   await editor.getByRole('textbox', { name: /^Deadline/ }).fill('2020-01-01T10:00');
@@ -212,8 +212,9 @@ test('Task create, edit, completion and reopening use real APIs; refresh failure
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Cần làm', exact: true }).click();
   await expect(row).toContainText('Chưa xếp đủ lịch');
-  await row.click(); page.once('dialog', dialog => dialog.accept());
+  await row.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Hủy công việc', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Hủy công việc' }).getByRole('button', { name: 'Hủy việc', exact: true }).click();
   await page.getByRole('button', { name: 'Tất cả', exact: true }).click();
   await expect(row).toContainText('Đã hủy');
 });

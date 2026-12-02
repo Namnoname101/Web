@@ -27,6 +27,7 @@ import {
   buildCalendarItems,
   buildMiniCalendar,
   CALENDAR_HOURS,
+  calendarItemsForDay,
   GRID_START_HOUR,
   GRID_END_HOUR,
   TOTAL_GRID_MINUTES,
@@ -50,6 +51,14 @@ type Props = Context & {
 };
 
 type ViewMode = 'week' | 'day' | 'agenda';
+
+function calendarKindLabel(kind: CalendarItem['calendarKind'], t: Translate) {
+  if (kind === 'ued') return t('Lớp học UED', 'UED class');
+  if (kind === 'study') return t('Phiên tự học', 'Study session');
+  if (kind === 'personal') return t('Lịch cá nhân', 'Personal event');
+  if (kind === 'deadline') return t('Deadline · Công việc', 'Deadline · Task');
+  return t('Mốc lịch cũ', 'Legacy calendar item');
+}
 
 function TimedGridCard({
   gridItem,
@@ -75,6 +84,7 @@ function TimedGridCard({
         width: `calc(${widthPercent}% - 3px)`
       }}
       onClick={open}
+      aria-label={`${calendarKindLabel(item.calendarKind, t)} · ${item.title} (${startTimeFormatted}–${endTimeFormatted}${item.location ? ` · ${item.location}` : ''})`}
       title={`${item.title} (${startTimeFormatted}–${endTimeFormatted}${item.location ? ` · ${item.location}` : ''})`}
     >
       <div className="cal-chip-header">
@@ -117,12 +127,16 @@ function AllDayOrDeadlineChip({
   const isDeadline = item.calendarKind === 'deadline';
   const isCompleted = item.task?.status === 'COMPLETED';
   const isOverdue = isDeadline && !isCompleted && Date.parse(item.startTime) < now;
+  const startClock = formatDate(item.startTime, user.timezone, 'HH:mm', locale);
+  const endClock = formatDate(item.endTime, user.timezone, 'HH:mm', locale);
+  const timeText = isDeadline ? startClock : `${startClock}–${endClock}`;
 
   return (
     <button
       className={`cal-allday-chip cal-kind-${item.calendarKind} ${isCompleted ? 'is-completed' : ''} ${isOverdue ? 'is-overdue' : ''}`}
       onClick={open}
-      title={`${item.title}${isDeadline ? ` (${t('Hạn chót', 'Deadline')})` : ''}`}
+      aria-label={`${calendarKindLabel(item.calendarKind, t)} · ${item.title} (${timeText}${item.location ? ` · ${item.location}` : ''})`}
+      title={`${item.title} (${timeText}${item.location ? ` · ${item.location}` : ''})`}
     >
       {isDeadline ? (
         <Flag size={11} className="cal-allday-icon" />
@@ -132,11 +146,7 @@ function AllDayOrDeadlineChip({
         <CalendarDays size={11} className="cal-allday-icon" />
       )}
       <span className="cal-allday-title">{item.title}</span>
-      {isDeadline && (
-        <span className="cal-allday-time">
-          {formatDate(item.startTime, user.timezone, 'HH:mm', locale)}
-        </span>
-      )}
+      <span className="cal-allday-time">{timeText}</span>
     </button>
   );
 }
@@ -188,6 +198,13 @@ export function CalendarPage({
       return sourceFilters[kind] !== false;
     });
   }, [allItems, sourceFilters]);
+
+  const visibleItems = !rangeReady && error ? [] : filteredItems;
+
+  const openItem = (item: CalendarItem) => {
+    if (item.event) showEvent(item.event);
+    else if (item.task) showTask(item.task);
+  };
 
   const eventDaysSet = useMemo(() => {
     const set = new Set<string>();
@@ -425,25 +442,26 @@ export function CalendarPage({
           {/* Top Control Toolbar */}
           <div className="cal-main-toolbar">
             <div className="cal-nav-group">
-              <button className="button button-secondary small-button" onClick={() => selectDate(today)}>
+              <button className="button button-secondary small-button" onClick={() => { selectDate(today); if (viewport.current) viewport.current.scrollLeft = 0; }}>
                 {t('Hôm nay', 'Today')}
               </button>
               <div className="cal-nav-arrows">
                 <button
                   className="icon-button"
-                  aria-label={t('Trước', 'Previous')}
+                  aria-label={viewMode === 'day' ? t('Ngày trước', 'Previous day') : t('Tuần trước', 'Previous week')}
                   onClick={() => selectDate(shiftDay(selectedDay, viewMode === 'day' ? -1 : -7))}
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <button
                   className="icon-button"
-                  aria-label={t('Sau', 'Next')}
+                  aria-label={viewMode === 'day' ? t('Ngày sau', 'Next day') : t('Tuần sau', 'Next week')}
                   onClick={() => selectDate(shiftDay(selectedDay, viewMode === 'day' ? 1 : 7))}
                 >
                   <ChevronRight size={18} />
                 </button>
               </div>
+              <input type="date" className="cal-date-input" aria-label={t('Chọn ngày xem lịch', 'Choose calendar date')} value={selectedDay} onChange={event => event.target.value && selectDate(event.target.value)} />
               <h2 className="cal-title-range">{currentWeekTitle}</h2>
             </div>
 
@@ -472,7 +490,7 @@ export function CalendarPage({
           {/* Feedback messages / errors */}
           {error && (
             <div className="cal-load-error" role="status">
-              <span>{t('Chưa cập nhật được lịch. Hiển thị dữ liệu đã tải.', 'Calendar refresh failed.')}</span>
+              <span>{!rangeReady ? t('Chưa tải được tuần đã chọn. Hãy thử lại sau.', 'Could not load the selected week. Please try again.') : t('Chưa cập nhật được lịch. Hiển thị dữ liệu đã tải.', 'Calendar refresh failed.')}</span>
               <button className="button button-secondary small-button" onClick={retry} disabled={loading}>
                 {t('Thử lại', 'Retry')}
               </button>
@@ -489,10 +507,7 @@ export function CalendarPage({
           {viewMode === 'agenda' ? (
             <div className="cal-agenda-view">
               {days.map(day => {
-                const dayItems = filteredItems.filter(item => {
-                  const d = localDay(user.timezone, Date.parse(item.startTime));
-                  return d === day;
-                });
+                const dayItems = calendarItemsForDay(visibleItems, day, user.timezone);
                 return (
                   <div key={day} className="cal-agenda-day-group">
                     <div className="cal-agenda-day-header">
@@ -507,10 +522,7 @@ export function CalendarPage({
                           <div
                             key={item.id}
                             className={`cal-agenda-card cal-kind-${item.calendarKind}`}
-                            onClick={() => {
-                              if (item.event) showEvent(item.event);
-                              else if (item.task) showTask(item.task);
-                            }}
+                            onClick={() => openItem(item)}
                           >
                             <span className="cal-agenda-time">
                               {formatDate(item.startTime, user.timezone, 'HH:mm', locale)}
@@ -537,7 +549,16 @@ export function CalendarPage({
             </div>
           ) : (
             /* Time-Grid View (Week & Day) */
-            <div className="cal-grid-viewport" ref={viewport}>
+            <div
+              className="cal-grid-viewport"
+              ref={viewport}
+              tabIndex={0}
+              aria-busy={loading || !rangeReady}
+              onKeyDown={event => {
+                if (event.key === 'ArrowRight') { event.preventDefault(); viewport.current?.scrollBy({ left: 160, behavior: 'auto' }); }
+                else if (event.key === 'ArrowLeft') { event.preventDefault(); viewport.current?.scrollBy({ left: -160, behavior: 'auto' }); }
+              }}
+            >
               {/* Day Headers Row */}
               <div
                 className="cal-grid-header-row"
@@ -574,10 +595,11 @@ export function CalendarPage({
                   <small>{t('Hạn chót', 'Deadlines')}</small>
                 </div>
                 {displayedDays.map(day => {
-                  const dayItems = filteredItems.filter(
-                    item => localDay(user.timezone, Date.parse(item.startTime)) === day
-                  );
-                  const { allDayOrDeadlines } = partitionCalendarItems(dayItems);
+                  const dayItems = calendarItemsForDay(visibleItems, day, user.timezone);
+                  const { allDayOrDeadlines, timedItems } = partitionCalendarItems(dayItems);
+                  const timedLayout = layoutTimedItemsForDay(dayItems, day, user.timezone);
+                  const laidOutIds = new Set(timedLayout.map(entry => entry.item.id));
+                  const offGridTimed = timedItems.filter(item => !laidOutIds.has(item.id));
                   return (
                     <div key={day} className="cal-allday-cell">
                       {allDayOrDeadlines.map(item => (
@@ -588,12 +610,29 @@ export function CalendarPage({
                           locale={locale}
                           t={t}
                           now={now}
-                          open={() => {
-                            if (item.event) showEvent(item.event);
-                            else if (item.task) showTask(item.task);
-                          }}
+                          open={() => openItem(item)}
                         />
                       ))}
+                      {offGridTimed.length > 0 && (
+                        <div
+                          className="cal-offhours-list"
+                          role="region"
+                          aria-label={t('Ngoài khung giờ', 'Outside hours')}
+                          data-offhours-day={day}
+                        >
+                          {offGridTimed.map(item => (
+                            <AllDayOrDeadlineChip
+                              key={item.id}
+                              item={item}
+                              user={user}
+                              locale={locale}
+                              t={t}
+                              now={now}
+                              open={() => openItem(item)}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -616,13 +655,15 @@ export function CalendarPage({
                 {/* Day Columns with Proportional Events */}
                 {displayedDays.map(day => {
                   const isCurrentDay = day === today;
-                  const dayItems = filteredItems.filter(
-                    item => localDay(user.timezone, Date.parse(item.startTime)) === day
-                  );
+                  const dayItems = calendarItemsForDay(visibleItems, day, user.timezone);
                   const timedLayout = layoutTimedItemsForDay(dayItems, day, user.timezone);
 
                   return (
-                    <div key={day} className={`cal-grid-day-col ${isCurrentDay ? 'is-today-col' : ''}`}>
+                    <div
+                      key={day}
+                      className={`cal-grid-day-col ${isCurrentDay ? 'is-today-col' : ''}`}
+                      data-day={day}
+                    >
                       {/* Background horizontal hour divider lines */}
                       {CALENDAR_HOURS.map(hour => (
                         <div key={hour} className="cal-hour-slot" />
@@ -645,10 +686,7 @@ export function CalendarPage({
                           locale={locale}
                           t={t}
                           now={now}
-                          open={() => {
-                            if (gridItem.item.event) showEvent(gridItem.item.event);
-                            else if (gridItem.item.task) showTask(gridItem.item.task);
-                          }}
+                          open={() => openItem(gridItem.item)}
                         />
                       ))}
                     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowDownToLine, CalendarCheck2, Check, ChevronRight, Clock3, ListTodo, MapPin, Pencil, Plus, RefreshCw, Search } from 'lucide-react';
 import { PageHeader, Panel } from './AppShell';
 import { ConfirmDialog, Empty, ErrorNotice, Field, Modal, PriorityBadge, Spinner, type Translate } from './components';
@@ -55,6 +55,7 @@ export function TasksPage({ now, tasks, stats, historyPage, historyLoading, load
 export function TaskForm({ now, task, user, locale, t, save, close }: Context & { task?: Task; save: (body: Record<string, unknown>, id?: string) => Promise<void>; close: () => void }) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [duration, setDuration] = useState(String(task?.durationMinutes ?? 60));
   const [priority, setPriority] = useState<Task['priority']>(task?.priority || 'MEDIUM');
+  const durationId = useId();
   const submitting = useRef(false), errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -77,7 +78,7 @@ export function TaskForm({ now, task, user, locale, t, save, close }: Context & 
       {error && <div ref={errorBox}><ErrorNotice>{error}</ErrorNotice></div>}
       <fieldset disabled={busy} className="task-form-fields">
           <Field label={t('Tên công việc', 'Task name')}>
-            <input name="title" required maxLength={255} defaultValue={task?.title || ''} placeholder={t('Ví dụ: Hoàn thiện báo cáo học phần', 'e.g. Finish the course report')} autoFocus />
+            <input name="title" required maxLength={255} defaultValue={task?.title || ''} placeholder={t('Ví dụ: Hoàn thiện báo cáo học phần', 'e.g. Finish the course report')} />
           </Field>
 
           <div className="task-form-grid">
@@ -86,11 +87,11 @@ export function TaskForm({ now, task, user, locale, t, save, close }: Context & 
             </Field>
 
             <div className="field">
-              <span className="task-field-header">
-                <span>{t('Thời lượng dự kiến', 'Estimated duration')}</span>
+              <div className="task-field-header">
+                <label htmlFor={durationId}><span>{t('Thời lượng dự kiến', 'Estimated duration')}</span></label>
                 <small className="task-field-hint">{duration} {t('phút', 'min')}</small>
-              </span>
-              <input name="durationMinutes" type="number" min={15} max={43200} step={1} required value={duration} onChange={event => setDuration(event.target.value)} />
+              </div>
+              <input id={durationId} name="durationMinutes" type="number" min={15} max={43200} step={1} required value={duration} onChange={event => setDuration(event.target.value)} />
               <div className="task-duration-presets" role="group" aria-label={t('Chọn nhanh thời lượng', 'Duration presets')}>
                 {([[30, t('30 phút', '30 min')], [60, t('1 giờ', '1 hour')], [90, t('1,5 giờ', '1.5 hours')], [120, t('2 giờ', '2 hours')]] as const).map(([value, label]) => (
                   <button type="button" key={value} className={`duration-pill ${Number(duration) === value ? 'active' : ''}`} aria-pressed={Number(duration) === value} onClick={() => setDuration(String(value))}>

@@ -30,7 +30,7 @@ async function fixture(page: Page) {
   await page.goto('/'); await page.getByRole('button', { name: 'Khám phá bản demo' }).click();
   await page.getByRole('button', { name: 'Lịch của tôi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Lịch tuần', exact: true })).toBeVisible();
-  await expect(page.locator('.cal-item').first()).toBeVisible();
+  await expect(page.locator('.cal-grid-chip, .cal-allday-chip').first()).toBeVisible();
 }
 
 test('Calendar sources, dayparts, responsive week and accessible drawer', async ({ page }, info) => {
@@ -41,9 +41,8 @@ test('Calendar sources, dayparts, responsive week and accessible drawer', async 
   await expect(calendar.getByRole('button', { name: /Lớp học UED.*Cơ sở dữ liệu/ })).toHaveCount(1);
   await expect(calendar.getByRole('button', { name: /Phiên tự học.*Báo cáo học phần/ })).toHaveCount(1);
   await expect(calendar.getByRole('button', { name: /Deadline · Công việc.*Báo cáo học phần/ })).toHaveCount(1);
-  const monday = page.locator('[data-day="2026-09-14"]');
-  await expect(monday.getByRole('region', { name: 'Ngoài khung giờ' }).getByRole('button')).toHaveCount(2);
-  await expect(page.locator('[data-day="2026-09-15"]').getByRole('button', { name: /Đón người thân/ })).toHaveCount(1);
+  await expect(page.locator('[data-offhours-day="2026-09-14"][role="region"]').getByRole('button')).toHaveCount(2);
+  await expect(page.locator('[data-offhours-day="2026-09-15"]').getByRole('button', { name: /Đón người thân/ })).toHaveCount(1);
   await calendar.getByRole('button', { name: /Cơ sở dữ liệu/ }).click();
   const ued = page.getByRole('dialog', { name: 'Cơ sở dữ liệu' });
   await expect(ued).toContainText('Lịch học UED chỉ được xem');
@@ -67,14 +66,15 @@ test('Calendar sources, dayparts, responsive week and accessible drawer', async 
     await page.setViewportSize({ width, height: 900 });
     await page.getByRole('button', { name: 'Hôm nay', exact: true }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-    await expect(calendar).toHaveJSProperty('scrollLeft', 0);
+    const viewport = page.locator('.cal-grid-viewport');
+    await expect(viewport).toHaveJSProperty('scrollLeft', 0);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath(`calendar-${width}.png`), fullPage: true });
     if (width < 1000) {
-      await calendar.focus(); await calendar.press('ArrowRight');
-      await expect.poll(() => calendar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await viewport.focus(); await viewport.press('ArrowRight');
+      await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
     }
-    const create = page.getByRole('button', { name: 'Thêm lịch cá nhân', exact: true });
+    const create = page.getByRole('button', { name: 'Thêm sự kiện', exact: true });
     await create.click();
     const drawer = page.getByRole('dialog', { name: 'Thêm lịch cá nhân' });
     await expect(drawer).toBeFocused();
@@ -106,7 +106,7 @@ test('Calendar sources, dayparts, responsive week and accessible drawer', async 
   await expect(page.getByLabel('Chọn ngày xem lịch')).toHaveValue('2026-09-14');
   await page.getByLabel('Chọn ngày xem lịch').fill('2026-08-31');
   await expect(page.locator('[data-day="2026-09-06"]')).toBeVisible();
-  await expect(calendar.locator('.cal-item')).toHaveCount(0);
+  await expect(calendar.locator('.cal-grid-chip, .cal-allday-chip')).toHaveCount(0);
   expect(runtimeErrors).toEqual([]);
 });
 
@@ -115,7 +115,7 @@ test('Planner review stays separate, handles conflict, rejects and disables expi
   await page.getByRole('button', { name: /^Đề xuất xếp lịch/ }).click();
   await expect(page).toHaveURL(/#calendar\/suggestions$/);
   const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(nav.getByRole('button')).toHaveCount(6);
+  await expect(nav.getByRole('button')).toHaveCount(8);
   await expect(nav.getByRole('button', { name: /Đề xuất/ })).toHaveCount(0);
   const row = page.getByRole('button', { name: /Đề xuất ôn tập tuần này/ });
   await expect(row).toContainText('1g 30p'); await expect(row).toContainText('14:00–15:30');
@@ -132,7 +132,7 @@ test('Planner review stays separate, handles conflict, rejects and disables expi
   await expect(review.getByRole('button', { name: 'Thêm vào lịch', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Quay lại lịch' }).click();
-  await expect(page.locator('.cal-kind-study.cal-item')).toHaveCount(1);
+  await expect(page.locator('.cal-kind-study.cal-grid-chip')).toHaveCount(1);
   // Review guards must work even if the server has not yet rewritten PENDING to EXPIRED.
   await page.route('**/api/v1/bootstrap?*', async route => {
     const response = await route.fetch(); const data = await response.json() as Bootstrap;
@@ -156,8 +156,8 @@ test('Personal event saves once even when refresh fails; edit, cancel and restor
   await page.goto('/'); await page.getByRole('button', { name: 'Khám phá bản demo' }).click();
   await page.getByRole('button', { name: 'Lịch của tôi', exact: true }).click();
   await page.getByLabel('Chọn ngày xem lịch').fill('2020-01-06');
-  await expect(page.locator('.cal-viewport')).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Thêm lịch cá nhân', exact: true }).click();
+  await expect(page.locator('.cal-grid-viewport')).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Thêm sự kiện', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Thêm lịch cá nhân' });
   const title = `Ca làm kiểm thử ${Date.now()}`;
   await drawer.getByLabel('Tên sự kiện').fill(title);
@@ -174,17 +174,17 @@ test('Personal event saves once even when refresh fails; edit, cancel and restor
   expect(posts).toBe(1);
   await page.unroute('**/api/v1/bootstrap?*');
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
-  const item = page.locator('.cal-item').filter({ hasText: title });
+  const item = page.locator('.cal-grid-chip, .cal-allday-chip').filter({ hasText: title });
   await item.click();
   await page.getByRole('dialog', { name: title }).getByRole('button', { name: 'Chỉnh sửa' }).click();
   await page.getByRole('dialog', { name: 'Chỉnh sửa lịch cá nhân' }).getByLabel('Tên sự kiện').fill(`${title} đã sửa`);
   await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
   await expect(item).toContainText('đã sửa'); await item.click();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('dialog').getByRole('button', { name: 'Hủy lịch' }).click();
+  await page.getByRole('dialog', { name: 'Hủy lịch cá nhân' }).getByRole('button', { name: 'Hủy sự kiện', exact: true }).click();
   await expect(item).toHaveCount(0);
   await page.getByText('Lịch đã hủy trong tuần').click();
-  await page.locator('.cal-cancelled').getByRole('button', { name: new RegExp(title) }).click();
+  await page.locator('.cal-cancelled-section').getByRole('button', { name: new RegExp(title) }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục lịch' }).click();
   await expect(item).toHaveCount(1);
 });
@@ -194,10 +194,10 @@ test('Failed week load does not show stale week as an empty successful calendar 
   await page.route('**/api/v1/bootstrap?*', route => route.fulfill({ status: 503, json: { error: { message: 'Test week unavailable' } } }));
   await page.getByRole('button', { name: 'Tuần sau' }).click();
   await expect(page.locator('.cal-load-error')).toContainText('Chưa tải được tuần đã chọn');
-  await expect(page.locator('.cal-item')).toHaveCount(0);
+  await expect(page.locator('.cal-grid-chip, .cal-allday-chip')).toHaveCount(0);
   await page.unroute('**/api/v1/bootstrap?*');
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(page.locator('.cal-load-error')).toHaveCount(0);
-  await expect(page.locator('.cal-viewport')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.cal-grid-viewport')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByLabel('Chọn ngày xem lịch')).toHaveValue('2026-09-21');
 });
