@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Spinner, type Translate } from './components';
 import { realtimeClient } from './lib/ws-client';
-import { WebRtcMeshManager, type MediaErrorCode } from './lib/webrtc';
+import { WebRtcMeshManager, type MediaErrorCode, type PeerConnectionStatus } from './lib/webrtc';
 import { playBellSound, ambientSound } from './lib/audio-effects';
 import type { User, Locale, StudyRoomSummary, StudyRoomInvite } from './types';
 import './study-room.css';
@@ -453,6 +453,7 @@ interface PeerState {
   isMicOn: boolean;
   currentTask?: string | null;
   stream?: MediaStream;
+  connectionState?: PeerConnectionStatus;
 }
 
 function formatMediaError(code: MediaErrorCode, device: 'camera' | 'mic', t: Translate): string {
@@ -538,6 +539,16 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
     const webrtc = new WebRtcMeshManager(roomId, user.id);
     webrtcRef.current = webrtc;
+    let cancelled = false;
+
+    void fetch('/api/v1/study-rooms/rtc-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (!cancelled && Array.isArray(cfg?.iceServers) && cfg.iceServers.length > 0) {
+          webrtc.setIceServers(cfg.iceServers);
+        }
+      })
+      .catch(() => {});
 
     const unsubLocalStream = webrtc.onLocalStream((stream) => {
       setLocalStream(stream);
@@ -564,6 +575,17 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
         const existing = next.get(peerId);
         if (existing) {
           next.set(peerId, { ...existing, stream });
+        }
+        return next;
+      });
+    });
+
+    const unsubPeerConnState = webrtc.onPeerConnectionState((peerId, connectionState) => {
+      setPeers((prev) => {
+        const next = new Map(prev);
+        const existing = next.get(peerId);
+        if (existing) {
+          next.set(peerId, { ...existing, connectionState });
         }
         return next;
       });
@@ -600,25 +622,36 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     });
 
     const unsubPeers = realtimeClient.on('room:peers', (payload: { peers: any[] }) => {
+      const incoming = (payload.peers || []).filter((p) => p?.userId && p.userId !== user.id);
       setPeers((prev) => {
-        const next = new Map(prev);
-        for (const p of payload.peers) {
-          const existing = next.get(p.userId);
-          next.set(p.userId, existing ? { ...existing, ...p } : p);
-          void webrtc.initiatePeerConnection(p.userId);
+        const next = new Map<string, PeerState>();
+        for (const p of incoming) {
+          const existing = prev.get(p.userId);
+          const stream = existing?.stream ?? webrtc.getRemoteStream(p.userId) ?? undefined;
+          next.set(p.userId, { ...existing, ...p, stream });
         }
         return next;
       });
+      for (const p of incoming) {
+        void webrtc.initiatePeerConnection(p.userId);
+      }
     });
 
     const unsubPeerJoined = realtimeClient.on('room:peer_joined', (p) => {
+      if (!p?.userId || p.userId === user.id) return;
       setPeers((prev) => {
         const next = new Map(prev);
         const existing = next.get(p.userId);
-        next.set(p.userId, existing ? { ...existing, ...p } : p);
+        next.set(p.userId, {
+          ...existing,
+          ...p,
+          stream: undefined,
+          connectionState: 'connecting',
+        });
         return next;
       });
-      void webrtc.initiatePeerConnection(p.userId);
+      // Reset stale PeerConnection if this peer refreshed or rejoined
+      void webrtc.resetPeerConnection(p.userId);
     });
 
     const unsubPeerLeft = realtimeClient.on('room:peer_left', (payload) => {
@@ -674,6 +707,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     });
 
     return () => {
+      cancelled = true;
       if (!hasLeftRef.current) {
         hasLeftRef.current = true;
         realtimeClient.send('room:leave', { roomId });
@@ -681,6 +715,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       unsubLocalStream();
       unsubLocalMediaState();
       unsubRemoteStream();
+      unsubPeerConnState();
       unsubPeerRemoved();
       unsubOpen();
       unsubRoomError();
@@ -1102,9 +1137,11 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
             <PeerVideoCard
               key={peer.userId}
               peer={peer}
+              t={t}
               audioUnlockTick={audioUnlockTick}
               onAudioBlocked={() => setAudioBlocked(true)}
               onAudioUnlocked={() => setAudioBlocked(false)}
+              onReconnect={() => void webrtcRef.current?.reconnectPeer(peer.userId)}
             />
           ))}
         </div>
@@ -1277,42 +1314,111 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
  */
 function PeerVideoCard({
   peer,
+  t,
   audioUnlockTick,
   onAudioBlocked,
   onAudioUnlocked,
+  onReconnect,
 }: {
   peer: PeerState;
+  t: Translate;
   audioUnlockTick: number;
   onAudioBlocked: () => void;
   onAudioUnlocked: () => void;
+  onReconnect: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const lastVideoTrackIdsRef = useRef('');
+  const lastAudioTrackIdsRef = useRef('');
+  const [hasDecodedFrame, setHasDecodedFrame] = useState(false);
 
-  const hasLiveVideo = Boolean(
-    peer.isCamOn && peer.stream && peer.stream.getVideoTracks().some((track) => track.readyState === 'live'),
-  );
+  const liveVideoTracks = peer.stream
+    ? peer.stream.getVideoTracks().filter((track) => track.readyState === 'live')
+    : [];
+  const videoTrackIds = liveVideoTracks.map((track) => track.id).join(',');
+  const hasLiveVideo = Boolean(peer.isCamOn && liveVideoTracks.length > 0);
 
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
-    if (hasLiveVideo && peer.stream) {
-      const videoTracks = peer.stream.getVideoTracks().filter((track) => track.readyState === 'live');
-      videoEl.srcObject = new MediaStream(videoTracks);
-      void videoEl.play().catch(() => {});
-    } else {
-      videoEl.srcObject = null;
+
+    if (!hasLiveVideo) {
+      lastVideoTrackIdsRef.current = '';
+      setHasDecodedFrame(false);
+      if (videoEl.srcObject) {
+        videoEl.srcObject = null;
+      }
+      return;
     }
-  }, [peer.stream, hasLiveVideo]);
+
+    // Only replace srcObject when video track IDs actually change so incoming audio never resets video to black
+    if (lastVideoTrackIdsRef.current !== videoTrackIds) {
+      lastVideoTrackIdsRef.current = videoTrackIds;
+      setHasDecodedFrame(false);
+      videoEl.srcObject = new MediaStream(liveVideoTracks);
+    }
+
+    const tryPlay = () => {
+      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        setHasDecodedFrame(true);
+      }
+      void videoEl.play().catch(() => {});
+    };
+
+    tryPlay();
+
+    const handleFrameReady = () => {
+      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        setHasDecodedFrame(true);
+      }
+    };
+
+    videoEl.addEventListener('loadeddata', handleFrameReady);
+    videoEl.addEventListener('playing', handleFrameReady);
+    videoEl.addEventListener('resize', handleFrameReady);
+    videoEl.addEventListener('loadedmetadata', tryPlay);
+
+    for (const track of liveVideoTracks) {
+      track.onunmute = tryPlay;
+    }
+
+    return () => {
+      videoEl.removeEventListener('loadeddata', handleFrameReady);
+      videoEl.removeEventListener('playing', handleFrameReady);
+      videoEl.removeEventListener('resize', handleFrameReady);
+      videoEl.removeEventListener('loadedmetadata', tryPlay);
+      for (const track of liveVideoTracks) {
+        if (track.onunmute === tryPlay) {
+          track.onunmute = null;
+        }
+      }
+    };
+  }, [hasLiveVideo, videoTrackIds]);
+
+  const liveAudioTracks = peer.stream
+    ? peer.stream.getAudioTracks().filter((track) => track.readyState === 'live')
+    : [];
+  const audioTrackIds = liveAudioTracks.map((track) => track.id).join(',');
 
   useEffect(() => {
     const audioEl = audioRef.current;
     if (!audioEl) return;
-    const audioTracks = peer.stream
-      ? peer.stream.getAudioTracks().filter((track) => track.readyState === 'live')
-      : [];
-    if (audioTracks.length > 0) {
-      audioEl.srcObject = new MediaStream(audioTracks);
+
+    if (liveAudioTracks.length === 0) {
+      lastAudioTrackIdsRef.current = '';
+      if (audioEl.srcObject) {
+        audioEl.srcObject = null;
+      }
+      return;
+    }
+
+    if (lastAudioTrackIdsRef.current !== audioTrackIds) {
+      lastAudioTrackIdsRef.current = audioTrackIds;
+      audioEl.srcObject = new MediaStream(liveAudioTracks);
+    }
+
+    const playAudio = () => {
       audioEl
         .play()
         .then(() => {
@@ -1323,27 +1429,56 @@ function PeerVideoCard({
             onAudioBlocked();
           }
         });
-    } else {
-      audioEl.srcObject = null;
+    };
+
+    playAudio();
+    for (const track of liveAudioTracks) {
+      track.onunmute = playAudio;
     }
-  }, [peer.stream, audioUnlockTick]);
+
+    return () => {
+      for (const track of liveAudioTracks) {
+        if (track.onunmute === playAudio) {
+          track.onunmute = null;
+        }
+      }
+    };
+  }, [audioTrackIds, audioUnlockTick]);
+
+  const showVideo = hasLiveVideo && hasDecodedFrame;
 
   return (
     <div className="peer-card">
       <audio ref={audioRef} autoPlay playsInline />
+      {/* Keep video rendered with opacity instead of display:none so Safari/macOS never suspends decoding */}
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
         className="peer-video"
-        style={{ display: hasLiveVideo ? 'block' : 'none' }}
+        style={{ opacity: showVideo ? 1 : 0, pointerEvents: 'none' }}
       />
-      {!hasLiveVideo && (
+      {!showVideo && (
         <div className="peer-avatar-fallback">
           <div className="peer-avatar-circle">
             {peer.name.charAt(0).toUpperCase()}
           </div>
+          {peer.connectionState === 'failed' ? (
+            <div className="peer-status-pill failed">
+              <span>{t('Kết nối P2P bị chặn mạng', 'P2P connection blocked')}</span>
+              <button type="button" className="peer-reconnect-btn" onClick={onReconnect}>
+                {t('Thử lại', 'Retry')}
+              </button>
+            </div>
+          ) : peer.isCamOn ? (
+            <div className="peer-status-pill">
+              <span>{t('Đang tải camera…', 'Loading camera…')}</span>
+              <button type="button" className="peer-reconnect-btn" onClick={onReconnect}>
+                {t('Kết nối lại', 'Reconnect')}
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
       <div className="peer-info-overlay">

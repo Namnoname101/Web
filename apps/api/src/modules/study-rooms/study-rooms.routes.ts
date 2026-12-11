@@ -42,6 +42,52 @@ studyRoomsRouter.get('/study-rooms/invites/my', async (req, res) => {
   res.json(await getMyInvites(req.user.studentId));
 });
 
+studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
+  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
+  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
+
+  const turnUrls = (process.env.TURN_URLS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (turnUrls.length > 0 && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    iceServers.push({
+      urls: turnUrls,
+      username: process.env.TURN_USERNAME,
+      credential: process.env.TURN_CREDENTIAL,
+    });
+  }
+
+  const meteredDomain = process.env.METERED_TURN_DOMAIN?.trim();
+  const meteredKey = process.env.METERED_TURN_API_KEY?.trim();
+  if (meteredDomain && meteredKey) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const response = await fetch(
+        `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`,
+        { signal: controller.signal },
+      );
+      clearTimeout(timeout);
+      if (response.ok) {
+        const dynamicServers = await response.json();
+        if (Array.isArray(dynamicServers)) {
+          iceServers.push(...dynamicServers);
+        }
+      }
+    } catch {
+      // Fallback safely to STUN / static TURN servers
+    }
+  }
+
+  res.json({ iceServers });
+});
+
 studyRoomsRouter.get('/study-rooms/:id', async (req, res) => {
   const roomId = idSchema.parse(req.params.id);
   res.json(await getStudyRoomDetails(roomId, req.user?.id));

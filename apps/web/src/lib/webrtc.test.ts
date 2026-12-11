@@ -420,4 +420,104 @@ describe('WebRtcMeshManager', () => {
       );
     });
   });
+
+  it('queues follow-up renegotiation when camera is enabled while mic offer is still in flight (have-local-offer)', async () => {
+    const realtime = createFakeRealtime();
+    const manager = new WebRtcMeshManager('room-1', 'user-a', realtime);
+    await manager.initLocalStream(false, false);
+    await manager.initiatePeerConnection('user-b');
+    const pc = FakeRTCPeerConnection.instances[0];
+
+    // Step 1: Turn on mic -> sends offer #1, signalingState becomes have-local-offer
+    await manager.setMicrophoneEnabled(true);
+    expect(pc.signalingState).toBe('have-local-offer');
+    expect(realtime.send).toHaveBeenCalledTimes(1);
+
+    // Step 2: Before answer #1 arrives, immediately turn on camera!
+    await manager.setCameraEnabled(true);
+    expect(pc.addTrack).toHaveBeenCalledTimes(2);
+    // Cannot send offer #2 yet while have-local-offer
+    expect(realtime.send).toHaveBeenCalledTimes(1);
+
+    // Step 3: Answer #1 arrives -> signalingState returns to stable -> queued offer #2 MUST fire automatically!
+    realtime.emit('webrtc:signal', {
+      senderUserId: 'user-b',
+      signal: { type: 'answer', sdp: 'v=0-answer-1' },
+    });
+
+    await vi.waitFor(() => {
+      expect(realtime.send).toHaveBeenCalledTimes(2);
+      expect(realtime.send).toHaveBeenLastCalledWith(
+        'webrtc:signal',
+        expect.objectContaining({
+          targetUserId: 'user-b',
+          signal: expect.objectContaining({ type: 'offer' }),
+        }),
+      );
+    });
+  });
+
+  it('resets stale RTCPeerConnection on peer rejoin without firing onPeerLeft and re-sends local tracks', async () => {
+    const realtime = createFakeRealtime();
+    const manager = new WebRtcMeshManager('room-1', 'user-a', realtime);
+    await manager.initLocalStream(false, false);
+    const peerLeftCb = vi.fn();
+    manager.onPeerLeft(peerLeftCb);
+
+    await manager.setCameraEnabled(true);
+    await manager.initiatePeerConnection('user-b');
+    const oldPc = FakeRTCPeerConnection.instances[0];
+    realtime.send.mockClear();
+
+    // Remote peer refreshes tab and triggers room:peer_joined again
+    await manager.resetPeerConnection('user-b');
+
+    expect(oldPc.close).toHaveBeenCalledTimes(1);
+    expect(peerLeftCb).not.toHaveBeenCalled();
+    expect(FakeRTCPeerConnection.instances).toHaveLength(2);
+    const freshPc = FakeRTCPeerConnection.instances[1];
+    expect(freshPc.addTrack).toHaveBeenCalledTimes(1);
+    expect(realtime.send).toHaveBeenCalledWith(
+      'webrtc:signal',
+      expect.objectContaining({
+        targetUserId: 'user-b',
+        signal: expect.objectContaining({ type: 'offer' }),
+      }),
+    );
+  });
+
+  it('tracks peer connection state, exposes getRemoteStream, skips empty ICE candidates, and applies custom ICE servers', async () => {
+    const realtime = createFakeRealtime();
+    const customIce: RTCIceServer[] = [
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'turn:turn.example.com:443', username: 'u', credential: 'p' },
+    ];
+    const manager = new WebRtcMeshManager('room-1', 'user-a', realtime, customIce);
+    await manager.initLocalStream(false, false);
+
+    const states: Array<{ peerId: string; state: string }> = [];
+    manager.onPeerConnectionState((peerId, state) => states.push({ peerId, state }));
+
+    await manager.initiatePeerConnection('user-b');
+    const pc = FakeRTCPeerConnection.instances[0];
+
+    // Empty end-of-candidates must not be forwarded
+    pc.onicecandidate?.({ candidate: { candidate: '' } });
+    expect(realtime.send).not.toHaveBeenCalled();
+
+    // Remote track stored and retrievable even if UI checks later
+    const track = new FakeMediaStreamTrack('video', 'vid-remote');
+    pc.ontrack?.({ track, streams: [] });
+    expect(manager.getRemoteStream('user-b')?.getVideoTracks()).toHaveLength(1);
+
+    pc.connectionState = 'connected';
+    pc.onconnectionstatechange?.();
+    pc.connectionState = 'failed';
+    pc.onconnectionstatechange?.();
+
+    expect(states).toEqual([
+      { peerId: 'user-b', state: 'connected' },
+      { peerId: 'user-b', state: 'failed' },
+    ]);
+  });
 });

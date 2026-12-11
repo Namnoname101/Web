@@ -1,12 +1,11 @@
 import { realtimeClient } from './ws-client';
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-  ],
-};
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
 
 export type MediaErrorCode =
   | 'PERMISSION_DENIED'
@@ -18,6 +17,8 @@ export type MediaErrorCode =
 export type MediaToggleResult =
   | { ok: true; enabled: boolean }
   | { ok: false; enabled: boolean; errorCode: MediaErrorCode; message?: string };
+
+export type PeerConnectionStatus = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed';
 
 export interface LocalMediaState {
   isCamOn: boolean;
@@ -34,11 +35,13 @@ interface PeerSession {
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  needsNegotiation: boolean;
   pendingCandidates: RTCIceCandidateInit[];
   remoteStream: MediaStream;
   videoSender: RTCRtpSender | null;
   audioSender: RTCRtpSender | null;
   signalQueue: Promise<void>;
+  lastStatus: PeerConnectionStatus;
 }
 
 function classifyMediaError(err: unknown): { errorCode: MediaErrorCode; message?: string } {
@@ -61,15 +64,26 @@ function createEmptyStream(): MediaStream {
   return new MediaStream();
 }
 
+function mapConnectionState(pc: RTCPeerConnection): PeerConnectionStatus {
+  const state: string = pc.connectionState || pc.iceConnectionState;
+  if (state === 'connected' || state === 'completed') return 'connected';
+  if (state === 'failed') return 'failed';
+  if (state === 'disconnected') return 'disconnected';
+  if (state === 'connecting' || state === 'checking') return 'connecting';
+  return 'new';
+}
+
 export class WebRtcMeshManager {
   private roomId: string;
   private myUserId: string;
   private transport: RealtimeSignalTransport;
+  private iceServers: RTCIceServer[];
   private localStream: MediaStream | null = null;
   private peers = new Map<string, PeerSession>();
   private onRemoteStreamCallbacks = new Set<(peerId: string, stream: MediaStream) => void>();
   private onLocalStreamCallbacks = new Set<(stream: MediaStream) => void>();
   private onLocalMediaStateCallbacks = new Set<(state: LocalMediaState) => void>();
+  private onPeerConnectionStateCallbacks = new Set<(peerId: string, state: PeerConnectionStatus) => void>();
   private onPeerLeftCallbacks = new Set<(peerId: string) => void>();
   private unsubSignal: (() => void) | null = null;
   private destroyed = false;
@@ -78,14 +92,22 @@ export class WebRtcMeshManager {
     roomId: string,
     myUserId: string,
     transport: RealtimeSignalTransport = realtimeClient,
+    iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS,
   ) {
     this.roomId = roomId;
     this.myUserId = myUserId;
     this.transport = transport;
+    this.iceServers = iceServers.length > 0 ? [...iceServers] : [...DEFAULT_ICE_SERVERS];
     if (typeof MediaStream !== 'undefined') {
       this.localStream = createEmptyStream();
     }
     this.bindSignaling();
+  }
+
+  setIceServers(iceServers: RTCIceServer[]): void {
+    if (Array.isArray(iceServers) && iceServers.length > 0) {
+      this.iceServers = [...iceServers];
+    }
   }
 
   async initLocalStream(enableCam = false, enableMic = false): Promise<MediaStream | null> {
@@ -104,6 +126,12 @@ export class WebRtcMeshManager {
 
   getLocalStream(): MediaStream | null {
     return this.localStream;
+  }
+
+  getRemoteStream(peerId: string): MediaStream | null {
+    const session = this.peers.get(peerId);
+    if (!session || session.remoteStream.getTracks().length === 0) return null;
+    return new MediaStream(session.remoteStream.getTracks());
   }
 
   isCameraActive(): boolean {
@@ -133,6 +161,15 @@ export class WebRtcMeshManager {
     };
     for (const cb of this.onLocalMediaStateCallbacks) {
       cb(state);
+    }
+  }
+
+  private emitPeerConnectionState(peerId: string, session: PeerSession): void {
+    const status = mapConnectionState(session.pc);
+    if (status === session.lastStatus) return;
+    session.lastStatus = status;
+    for (const cb of this.onPeerConnectionStateCallbacks) {
+      cb(peerId, status);
     }
   }
 
@@ -350,13 +387,18 @@ export class WebRtcMeshManager {
     return () => this.onRemoteStreamCallbacks.delete(callback);
   }
 
+  onPeerConnectionState(callback: (peerId: string, state: PeerConnectionStatus) => void): () => void {
+    this.onPeerConnectionStateCallbacks.add(callback);
+    return () => this.onPeerConnectionStateCallbacks.delete(callback);
+  }
+
   onPeerLeft(callback: (peerId: string) => void): () => void {
     this.onPeerLeftCallbacks.add(callback);
     return () => this.onPeerLeftCallbacks.delete(callback);
   }
 
   /**
-   * Gọi khi có một peer mới tham gia phòng (hoặc từ danh sách peers có sẵn)
+   * Gọi khi nhận danh sách peer đang có sẵn trong phòng (room:peers).
    */
   async initiatePeerConnection(targetUserId: string): Promise<void> {
     if (this.destroyed || this.peers.has(targetUserId) || targetUserId === this.myUserId) {
@@ -376,18 +418,54 @@ export class WebRtcMeshManager {
     }
   }
 
+  /**
+   * Tạo lại RTCPeerConnection mới khi peer kia refresh/rejoin phòng mà không xóa card của peer đó.
+   */
+  async resetPeerConnection(targetUserId: string, forceOffer = false): Promise<void> {
+    if (this.destroyed || targetUserId === this.myUserId) return;
+
+    const existing = this.peers.get(targetUserId);
+    if (existing) {
+      existing.pc.onicecandidate = null;
+      existing.pc.ontrack = null;
+      existing.pc.onconnectionstatechange = null;
+      existing.pc.oniceconnectionstatechange = null;
+      existing.pc.close();
+      this.peers.delete(targetUserId);
+    }
+
+    const session = this.createPeerSession(targetUserId);
+    this.peers.set(targetUserId, session);
+
+    const hasLocalTracks = Boolean(
+      this.localStream && this.localStream.getTracks().some((t) => t.readyState === 'live'),
+    );
+    if (hasLocalTracks || forceOffer) {
+      await this.negotiatePeer(targetUserId, forceOffer);
+    }
+  }
+
+  async reconnectPeer(targetUserId: string): Promise<void> {
+    await this.resetPeerConnection(targetUserId, true);
+  }
+
   private createPeerSession(targetUserId: string): PeerSession {
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection({
+      iceServers: this.iceServers,
+      iceCandidatePoolSize: 4,
+    });
     const session: PeerSession = {
       pc,
       polite: this.myUserId < targetUserId,
       makingOffer: false,
       ignoreOffer: false,
+      needsNegotiation: false,
       pendingCandidates: [],
       remoteStream: createEmptyStream(),
       videoSender: null,
       audioSender: null,
       signalQueue: Promise.resolve(),
+      lastStatus: 'new',
     };
 
     if (this.localStream) {
@@ -403,12 +481,15 @@ export class WebRtcMeshManager {
     }
 
     pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        this.sendSignal(targetUserId, {
-          type: 'candidate',
-          candidate: event.candidate,
-        });
-      }
+      if (!event.candidate || !event.candidate.candidate) return;
+      const serialized =
+        typeof (event.candidate as any).toJSON === 'function'
+          ? (event.candidate as any).toJSON()
+          : event.candidate;
+      this.sendSignal(targetUserId, {
+        type: 'candidate',
+        candidate: serialized,
+      });
     };
 
     pc.ontrack = (event) => {
@@ -437,28 +518,42 @@ export class WebRtcMeshManager {
       }
     };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') {
+    const handleStateChange = () => {
+      if (this.destroyed || this.peers.get(targetUserId) !== session) return;
+      this.emitPeerConnectionState(targetUserId, session);
+      if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
         try {
           pc.restartIce?.();
         } catch {
-          // Best-effort ICE restart; room:peer_left handles explicit disconnects
+          // Best-effort ICE restart
         }
       }
     };
 
+    pc.onconnectionstatechange = handleStateChange;
+    pc.oniceconnectionstatechange = handleStateChange;
+
     return session;
   }
 
-  private async negotiatePeer(targetUserId: string): Promise<void> {
+  private async negotiatePeer(targetUserId: string, offerReceiveFallback = false): Promise<void> {
     const session = this.peers.get(targetUserId);
     if (!session || this.destroyed) return;
-    if (session.makingOffer) return;
+
+    if (session.makingOffer || session.pc.signalingState !== 'stable') {
+      session.needsNegotiation = true;
+      return;
+    }
 
     try {
       session.makingOffer = true;
-      const offer = await session.pc.createOffer();
+      session.needsNegotiation = false;
+      const offer = offerReceiveFallback
+        ? await session.pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true })
+        : await session.pc.createOffer();
+      if (this.destroyed || this.peers.get(targetUserId) !== session) return;
       if (session.pc.signalingState !== 'stable') {
+        session.needsNegotiation = true;
         return;
       }
       await session.pc.setLocalDescription(offer);
@@ -539,12 +634,12 @@ export class WebRtcMeshManager {
       const sdp = pc.localDescription?.sdp ?? answer.sdp;
       this.sendSignal(senderUserId, { type: 'answer', sdp });
 
-      // If we rolled back our own local offer that carried active tracks,
-      // follow up with a fresh offer now that signalingState is stable.
+      // Follow up with a fresh offer if we rolled back an offer with live tracks or had queued changes
       const hasLiveLocalTracks = Boolean(
         this.localStream && this.localStream.getTracks().some((t) => t.readyState === 'live'),
       );
-      if (hadLocalOffer && hasLiveLocalTracks) {
+      if (session.needsNegotiation || (hadLocalOffer && hasLiveLocalTracks)) {
+        session.needsNegotiation = false;
         void this.negotiatePeer(senderUserId);
       }
       return;
@@ -556,11 +651,18 @@ export class WebRtcMeshManager {
       }
       await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: signal.sdp }));
       await this.flushPendingCandidates(session);
+
+      // Flush any track additions that arrived while the previous offer was in flight
+      if (session.needsNegotiation) {
+        session.needsNegotiation = false;
+        void this.negotiatePeer(senderUserId);
+      }
       return;
     }
 
     if (signal.type === 'candidate' && signal.candidate) {
       if (session.ignoreOffer) return;
+      if (!signal.candidate.candidate) return;
       if (!pc.remoteDescription) {
         session.pendingCandidates.push(signal.candidate);
         return;

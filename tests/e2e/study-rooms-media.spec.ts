@@ -42,7 +42,7 @@ const bootstrapFixture: Bootstrap = {
   },
 };
 
-async function mountStudyRoomFixtures(page: Page) {
+async function mountStudyRoomFixtures(page: Page, initialPeers: any[] = []) {
   const sentFrames: Array<{ event: string; payload: any }> = [];
   const createdRooms: any[] = [];
 
@@ -52,6 +52,9 @@ async function mountStudyRoomFixtures(page: Page) {
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/bootstrap?*', (route) => route.fulfill({ json: bootstrapFixture }));
   await page.route('**/api/v1/study-rooms/invites/my', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/study-rooms/rtc-config', (route) =>
+    route.fulfill({ json: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } }),
+  );
   await page.route('**/api/v1/study-rooms', async (route) => {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON();
@@ -81,7 +84,7 @@ async function mountStudyRoomFixtures(page: Page) {
       sentFrames.push(msg);
       if (msg.event === 'room:join') {
         const room = createdRooms.find((r) => r.id === msg.payload.roomId) ?? createdRooms[0];
-        ws.send(JSON.stringify({ event: 'room:peers', payload: { peers: [] } }));
+        ws.send(JSON.stringify({ event: 'room:peers', payload: { peers: initialPeers } }));
         ws.send(JSON.stringify({ event: 'room:joined', payload: { room, participant: { userId: user.id, isCamOn: false, isMicOn: false } } }));
       }
     });
@@ -243,5 +246,73 @@ test.describe('Study Rooms camera and microphone controls', () => {
     expect(sentFrames.some((frame) => frame.event === 'media:toggle' && (frame.payload.isCamOn || frame.payload.isMicOn))).toBe(false);
 
     await page.getByRole('button', { name: 'Rời phòng' }).click();
+  });
+
+  test('renders 3-peer grid with active 1280x720 local webcam without overlapping peer cards or hiding overlays', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1280;
+            canvas.height = 720;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#0ea5e9';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            return canvas.captureStream(15);
+          },
+        },
+      });
+    });
+
+    await mountStudyRoomFixtures(page, [
+      { userId: 'peer-linh', name: 'Nguyễn Văn Linh', studentId: '3120220002', isCamOn: true, isMicOn: true, currentTask: 'Ôn bài kíp học' },
+      { userId: 'peer-tuan', name: 'Trần Minh Tuấn', studentId: '3120220003', isCamOn: false, isMicOn: false, currentTask: 'Đọc tài liệu' },
+    ]);
+
+    await page.goto('/#study-rooms');
+    await page.getByRole('button', { name: 'Tạo phòng học mới' }).click();
+    await page.getByLabel('Tên phòng học *').fill('Phòng 3 Người');
+    await page.getByRole('button', { name: 'Tạo phòng ngay' }).click();
+    await expect(page.locator('.peer-card')).toHaveCount(3);
+
+    // Turn on 1280x720 local camera and confirm zero card overlap across rows/columns
+    await page.getByRole('button', { name: 'Bật camera' }).click();
+    await expect(page.getByRole('button', { name: 'Tắt camera' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Remote peer with isCamOn=true before frames decode shows loading camera pill instead of silent black void
+    await expect(page.getByText('Đang tải camera…')).toBeVisible();
+
+    const layoutCheck = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('.peer-card')).map((el) => {
+        const rect = el.getBoundingClientRect();
+        const overlay = el.querySelector('.peer-info-overlay')?.getBoundingClientRect();
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          overlayInside: Boolean(overlay && overlay.top >= rect.top - 1 && overlay.bottom <= rect.bottom + 1),
+        };
+      });
+      // Row 1 (cards[0], cards[1]) must not overlap horizontally; Row 2 (cards[2]) must start strictly below Row 1
+      return {
+        count: cards.length,
+        noHorizOverlap: cards[0].right <= cards[1].left + 1,
+        noVertOverlap: cards[0].bottom <= cards[2].top + 1 && cards[1].bottom <= cards[2].top + 1,
+        allOverlaysInside: cards.every((c) => c.overlayInside),
+      };
+    });
+
+    expect(layoutCheck).toEqual({
+      count: 3,
+      noHorizOverlap: true,
+      noVertOverlap: true,
+      allOverlaysInside: true,
+    });
   });
 });
