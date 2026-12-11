@@ -65,8 +65,12 @@ studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
     });
   }
 
-  const meteredDomain = process.env.METERED_TURN_DOMAIN?.trim();
-  const meteredKey = process.env.METERED_TURN_API_KEY?.trim();
+  const rawMeteredDomain = (process.env.METERED_TURN_DOMAIN || '').trim().replace(/^["']|["']$/g, '');
+  const meteredDomain = rawMeteredDomain
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    ?.trim();
+  const meteredKey = (process.env.METERED_TURN_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (meteredDomain && meteredKey) {
     if (meteredCache && meteredCache.expiresAt > Date.now()) {
       iceServers.push(...meteredCache.servers);
@@ -88,9 +92,11 @@ studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
             };
             iceServers.push(...dynamicServers);
           }
+        } else {
+          console.warn(`Metered TURN credentials fetch returned HTTP ${response.status} for domain ${meteredDomain}`);
         }
-      } catch {
-        // Fallback safely to STUN / static TURN servers
+      } catch (err: any) {
+        console.warn('Metered TURN credentials fetch failed:', err?.message || err);
       }
     }
   }

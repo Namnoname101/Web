@@ -127,13 +127,14 @@ function AllDayOrDeadlineChip({
   const isDeadline = item.calendarKind === 'deadline';
   const isCompleted = item.task?.status === 'COMPLETED';
   const isOverdue = isDeadline && !isCompleted && Date.parse(item.startTime) < now;
+  const isPast = !isDeadline && Date.parse(item.endTime) <= now;
   const startClock = formatDate(item.startTime, user.timezone, 'HH:mm', locale);
   const endClock = formatDate(item.endTime, user.timezone, 'HH:mm', locale);
   const timeText = isDeadline ? startClock : `${startClock}–${endClock}`;
 
   return (
     <button
-      className={`cal-allday-chip cal-kind-${item.calendarKind} ${isCompleted ? 'is-completed' : ''} ${isOverdue ? 'is-overdue' : ''}`}
+      className={`cal-allday-chip cal-kind-${item.calendarKind} ${isCompleted ? 'is-completed' : ''} ${isOverdue ? 'is-overdue' : ''} ${isPast ? 'is-past' : ''}`}
       onClick={open}
       aria-label={`${calendarKindLabel(item.calendarKind, t)} · ${item.title} (${timeText}${item.location ? ` · ${item.location}` : ''})`}
       title={`${item.title} (${timeText}${item.location ? ` · ${item.location}` : ''})`}
