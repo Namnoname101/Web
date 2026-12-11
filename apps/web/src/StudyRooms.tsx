@@ -541,15 +541,6 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     webrtcRef.current = webrtc;
     let cancelled = false;
 
-    void fetch('/api/v1/study-rooms/rtc-config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((cfg) => {
-        if (!cancelled && Array.isArray(cfg?.iceServers) && cfg.iceServers.length > 0) {
-          webrtc.setIceServers(cfg.iceServers);
-        }
-      })
-      .catch(() => {});
-
     const unsubLocalStream = webrtc.onLocalStream((stream) => {
       setLocalStream(stream);
     });
@@ -698,13 +689,33 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     // Khởi tạo chế độ nghe-nhìn mặc định tắt cam/mic (sẽ xin quyền khi người dùng bấm bật)
     void webrtc.initLocalStream(false, false);
 
-    // Tham gia phòng (được hàng đợi tự gửi khi WebSocket sẵn sàng)
-    realtimeClient.send('room:join', {
-      roomId,
-      currentTask: currentTaskRef.current,
-      isCamOn: false,
-      isMicOn: false,
-    });
+    // Tải cấu hình STUN/TURN trước khi gửi room:join để PeerConnection đầu tiên luôn có TURN relay
+    const joinWithRtcConfig = async () => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 2000);
+        const res = await fetch('/api/v1/study-rooms/rtc-config', { signal: controller.signal });
+        clearTimeout(timeout);
+        if (!cancelled && res.ok) {
+          const cfg = await res.json();
+          if (Array.isArray(cfg?.iceServers) && cfg.iceServers.length > 0) {
+            webrtc.setIceServers(cfg.iceServers);
+          }
+        }
+      } catch {
+        // Fallback safely to built-in STUN servers
+      }
+
+      if (cancelled || hasLeftRef.current) return;
+      realtimeClient.send('room:join', {
+        roomId,
+        currentTask: currentTaskRef.current,
+        isCamOn: false,
+        isMicOn: false,
+      });
+    };
+
+    void joinWithRtcConfig();
 
     return () => {
       cancelled = true;

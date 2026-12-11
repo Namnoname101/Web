@@ -42,6 +42,8 @@ studyRoomsRouter.get('/study-rooms/invites/my', async (req, res) => {
   res.json(await getMyInvites(req.user.studentId));
 });
 
+let meteredCache: { expiresAt: number; servers: Array<{ urls: string | string[]; username?: string; credential?: string }> } | null = null;
+
 studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
   if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
   const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
@@ -66,22 +68,30 @@ studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
   const meteredDomain = process.env.METERED_TURN_DOMAIN?.trim();
   const meteredKey = process.env.METERED_TURN_API_KEY?.trim();
   if (meteredDomain && meteredKey) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const response = await fetch(
-        `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`,
-        { signal: controller.signal },
-      );
-      clearTimeout(timeout);
-      if (response.ok) {
-        const dynamicServers = await response.json();
-        if (Array.isArray(dynamicServers)) {
-          iceServers.push(...dynamicServers);
+    if (meteredCache && meteredCache.expiresAt > Date.now()) {
+      iceServers.push(...meteredCache.servers);
+    } else {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+        const response = await fetch(
+          `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`,
+          { signal: controller.signal },
+        );
+        clearTimeout(timeout);
+        if (response.ok) {
+          const dynamicServers = await response.json();
+          if (Array.isArray(dynamicServers) && dynamicServers.length > 0) {
+            meteredCache = {
+              expiresAt: Date.now() + 5 * 60_000,
+              servers: dynamicServers,
+            };
+            iceServers.push(...dynamicServers);
+          }
         }
+      } catch {
+        // Fallback safely to STUN / static TURN servers
       }
-    } catch {
-      // Fallback safely to STUN / static TURN servers
     }
   }
 
