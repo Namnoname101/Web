@@ -137,6 +137,34 @@ describe('Study Rooms Service', () => {
       const res = await joinStudyRoom('user-2', 'room-1', '1234', 'Giải đề');
       expect(res.participant.userId).toBe('user-2');
     });
+
+    it('allows an already-joined non-host participant to rejoin a passcode room over WebSocket without re-sending passcode and resets media state when supplied', async () => {
+      db.studyRoom.findUnique.mockResolvedValue({
+        id: 'room-1',
+        hostId: 'user-1',
+        passcode: '1234',
+        isClosed: false,
+        maxParticipants: 6,
+        participants: [{ userId: 'user-1' }, { userId: 'user-2' }],
+      });
+      db.studyRoomParticipant.upsert.mockResolvedValue({
+        id: 'part-2',
+        roomId: 'room-1',
+        userId: 'user-2',
+        isCamOn: false,
+        isMicOn: false,
+        currentTask: 'Ôn bài',
+      });
+
+      const res = await joinStudyRoom('user-2', 'room-1', undefined, 'Ôn bài', { isCamOn: false, isMicOn: false });
+      expect(res.participant.userId).toBe('user-2');
+      expect(db.studyRoomParticipant.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: expect.objectContaining({
+          isCamOn: false,
+          isMicOn: false,
+        }),
+      }));
+    });
   });
 
   describe('inviteStudentToRoom', () => {

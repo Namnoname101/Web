@@ -20,10 +20,12 @@ import {
   Edit2,
   Check,
   X,
+  AlertCircle,
+  Volume2,
 } from 'lucide-react';
 import { Spinner, type Translate } from './components';
 import { realtimeClient } from './lib/ws-client';
-import { WebRtcMeshManager } from './lib/webrtc';
+import { WebRtcMeshManager, type MediaErrorCode } from './lib/webrtc';
 import { playBellSound, ambientSound } from './lib/audio-effects';
 import type { User, Locale, StudyRoomSummary, StudyRoomInvite } from './types';
 import './study-room.css';
@@ -453,11 +455,50 @@ interface PeerState {
   stream?: MediaStream;
 }
 
+function formatMediaError(code: MediaErrorCode, device: 'camera' | 'mic', t: Translate): string {
+  const deviceVi = device === 'camera' ? 'Camera' : 'Micro';
+  const deviceEn = device === 'camera' ? 'Camera' : 'Microphone';
+  switch (code) {
+    case 'PERMISSION_DENIED':
+      return t(
+        `Trình duyệt đang chặn quyền ${deviceVi}. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép ${deviceVi} rồi thử lại.`,
+        `${deviceEn} permission was blocked. Click the lock/permission icon in your address bar to allow ${deviceEn} access, then retry.`,
+      );
+    case 'DEVICE_NOT_FOUND':
+      return t(
+        `Không tìm thấy thiết bị ${deviceVi} trên máy của bạn.`,
+        `No ${deviceEn.toLowerCase()} device was found on your computer.`,
+      );
+    case 'DEVICE_BUSY':
+      return t(
+        `${deviceVi} đang được ứng dụng khác (Zoom, Meet, Teams…) sử dụng. Hãy tắt ở ứng dụng kia rồi thử lại.`,
+        `${deviceEn} is currently in use by another app. Close it there and try again.`,
+      );
+    case 'UNSUPPORTED':
+      return t(
+        'Trình duyệt không hỗ trợ Camera/Micro hoặc trang chưa mở bằng kết nối HTTPS bảo mật.',
+        'Camera/Microphone is unavailable in this browser or requires a secure HTTPS connection.',
+      );
+    default:
+      return t(
+        `Không thể bật ${deviceVi}. Hãy kiểm tra thiết bị và thử lại.`,
+        `Could not enable ${deviceEn.toLowerCase()}. Please check your device and retry.`,
+      );
+  }
+}
+
 function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
   const [room, setRoom] = useState<StudyRoomSummary | null>(null);
   const [peers, setPeers] = useState<Map<string, PeerState>>(new Map());
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [isCamOn, setIsCamOn] = useState(false);
   const [isMicOn, setIsMicOn] = useState(false);
+  const [camBusy, setCamBusy] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [audioUnlockTick, setAudioUnlockTick] = useState(0);
   const [isAmbientOn, setIsAmbientOn] = useState(false);
   const [currentTask, setCurrentTask] = useState('Ôn bài kíp học');
   const [isEditingTask, setIsEditingTask] = useState(false);
@@ -473,15 +514,51 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
   const webrtcRef = useRef<WebRtcMeshManager | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
+  const isCamOnRef = useRef(false);
+  const isMicOnRef = useRef(false);
+  const currentTaskRef = useRef(currentTask);
+  const hasLeftRef = useRef(false);
+
+  useEffect(() => {
+    currentTaskRef.current = currentTask;
+  }, [currentTask]);
 
   // Khởi tạo phòng và WebRTC
   useEffect(() => {
+    hasLeftRef.current = false;
+    isCamOnRef.current = false;
+    isMicOnRef.current = false;
+    setIsCamOn(false);
+    setIsMicOn(false);
+    setLocalStream(null);
+    setMediaError(null);
+    setAudioBlocked(false);
+
     realtimeClient.connect();
 
     const webrtc = new WebRtcMeshManager(roomId, user.id);
     webrtcRef.current = webrtc;
 
-    webrtc.onRemoteStream((peerId, stream) => {
+    const unsubLocalStream = webrtc.onLocalStream((stream) => {
+      setLocalStream(stream);
+    });
+
+    const unsubLocalMediaState = webrtc.onLocalMediaStateChange((state) => {
+      const changed = state.isCamOn !== isCamOnRef.current || state.isMicOn !== isMicOnRef.current;
+      isCamOnRef.current = state.isCamOn;
+      isMicOnRef.current = state.isMicOn;
+      setIsCamOn(state.isCamOn);
+      setIsMicOn(state.isMicOn);
+      if (changed) {
+        realtimeClient.send('media:toggle', {
+          roomId,
+          isCamOn: state.isCamOn,
+          isMicOn: state.isMicOn,
+        });
+      }
+    });
+
+    const unsubRemoteStream = webrtc.onRemoteStream((peerId, stream) => {
       setPeers((prev) => {
         const next = new Map(prev);
         const existing = next.get(peerId);
@@ -492,7 +569,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       });
     });
 
-    webrtc.onPeerLeft((peerId) => {
+    const unsubPeerRemoved = webrtc.onPeerLeft((peerId) => {
       setPeers((prev) => {
         const next = new Map(prev);
         next.delete(peerId);
@@ -501,6 +578,23 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     });
 
     // Lắng nghe sự kiện phòng từ WebSocket
+    const unsubOpen = realtimeClient.on('connection:open', (payload?: { isReconnect?: boolean }) => {
+      if (payload?.isReconnect && !hasLeftRef.current) {
+        realtimeClient.send('room:join', {
+          roomId,
+          currentTask: currentTaskRef.current,
+          isCamOn: isCamOnRef.current,
+          isMicOn: isMicOnRef.current,
+        });
+      }
+    });
+
+    const unsubRoomError = realtimeClient.on('room:error', (payload?: { message?: string }) => {
+      if (payload?.message) {
+        setMediaError(payload.message);
+      }
+    });
+
     const unsubJoined = realtimeClient.on('room:joined', (payload) => {
       setRoom(payload.room);
     });
@@ -509,10 +603,8 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       setPeers((prev) => {
         const next = new Map(prev);
         for (const p of payload.peers) {
-          if (!next.has(p.userId)) {
-            next.set(p.userId, p);
-          }
-          // Kết nối WebRTC
+          const existing = next.get(p.userId);
+          next.set(p.userId, existing ? { ...existing, ...p } : p);
           void webrtc.initiatePeerConnection(p.userId);
         }
         return next;
@@ -522,7 +614,8 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     const unsubPeerJoined = realtimeClient.on('room:peer_joined', (p) => {
       setPeers((prev) => {
         const next = new Map(prev);
-        next.set(p.userId, p);
+        const existing = next.get(p.userId);
+        next.set(p.userId, existing ? { ...existing, ...p } : p);
         return next;
       });
       void webrtc.initiatePeerConnection(p.userId);
@@ -569,20 +662,28 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       setMessages((prev) => [...prev, msg]);
     });
 
-    // Tham gia phòng
+    // Khởi tạo chế độ nghe-nhìn mặc định tắt cam/mic (sẽ xin quyền khi người dùng bấm bật)
+    void webrtc.initLocalStream(false, false);
+
+    // Tham gia phòng (được hàng đợi tự gửi khi WebSocket sẵn sàng)
     realtimeClient.send('room:join', {
       roomId,
-      currentTask,
-    });
-
-    // Khởi tạo stream camera / mic cục bộ
-    void webrtc.initLocalStream(false, false).then((stream) => {
-      if (localVideoRef.current && stream) {
-        localVideoRef.current.srcObject = stream;
-      }
+      currentTask: currentTaskRef.current,
+      isCamOn: false,
+      isMicOn: false,
     });
 
     return () => {
+      if (!hasLeftRef.current) {
+        hasLeftRef.current = true;
+        realtimeClient.send('room:leave', { roomId });
+      }
+      unsubLocalStream();
+      unsubLocalMediaState();
+      unsubRemoteStream();
+      unsubPeerRemoved();
+      unsubOpen();
+      unsubRoomError();
       unsubJoined();
       unsubPeers();
       unsubPeerJoined();
@@ -592,9 +693,84 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       unsubPomoSync();
       unsubChatReceived();
       webrtc.destroy();
+      webrtcRef.current = null;
       ambientSound.stop();
     };
   }, [roomId, user.id]);
+
+  // Gắn local video stream vào thẻ <video> cục bộ
+  useEffect(() => {
+    const videoEl = localVideoRef.current;
+    if (!videoEl) return;
+    const hasLiveVideo = Boolean(
+      isCamOn && localStream && localStream.getVideoTracks().some((track) => track.readyState === 'live'),
+    );
+    if (hasLiveVideo && localStream) {
+      videoEl.srcObject = localStream;
+      void videoEl.play().catch(() => {});
+    } else {
+      videoEl.srcObject = null;
+    }
+  }, [isCamOn, localStream]);
+
+  // Đo âm lượng micro cục bộ để hiển thị phản hồi trực quan khi nói
+  useEffect(() => {
+    const audioTrack = localStream?.getAudioTracks().find((track) => track.readyState === 'live');
+    if (!isMicOn || !audioTrack || typeof window === 'undefined') {
+      setIsLocalSpeaking(false);
+      return;
+    }
+
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    let ctx: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+
+    try {
+      ctx = new AudioContextClass();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      source = ctx.createMediaStreamSource(new MediaStream([audioTrack]));
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const buffer = new Uint8Array(analyser.frequencyBinCount);
+
+      const sample = () => {
+        if (cancelled) return;
+        analyser.getByteTimeDomainData(buffer);
+        let sumSq = 0;
+        for (let i = 0; i < buffer.length; i++) {
+          const normalized = (buffer[i] - 128) / 128;
+          sumSq += normalized * normalized;
+        }
+        const rms = Math.sqrt(sumSq / buffer.length);
+        setIsLocalSpeaking(rms > 0.025);
+        rafId = window.requestAnimationFrame(sample);
+      };
+      rafId = window.requestAnimationFrame(sample);
+    } catch {
+      setIsLocalSpeaking(false);
+    }
+
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      try {
+        source?.disconnect();
+      } catch {
+        // Ignore disconnect errors on cleanup
+      }
+      if (ctx) {
+        void ctx.close().catch(() => {});
+      }
+      setIsLocalSpeaking(false);
+    };
+  }, [isMicOn, localStream]);
 
   // Pomodoro timer ticker
   useEffect(() => {
@@ -615,20 +791,56 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     return () => clearInterval(timer);
   }, [room]);
 
-  // Bật/tắt camera
-  const toggleCam = () => {
-    const nextState = !isCamOn;
-    setIsCamOn(nextState);
-    webrtcRef.current?.toggleCamera(nextState);
-    realtimeClient.send('media:toggle', { roomId, isCamOn: nextState });
+  // Bật/tắt camera (xin quyền và khởi tạo track thực sự)
+  const toggleCam = async () => {
+    if (camBusy || !webrtcRef.current) return;
+    const nextState = !isCamOnRef.current;
+    setCamBusy(true);
+    setMediaError(null);
+    try {
+      const result = await webrtcRef.current.setCameraEnabled(nextState);
+      if (result.ok) {
+        isCamOnRef.current = result.enabled;
+        setIsCamOn(result.enabled);
+        realtimeClient.send('media:toggle', {
+          roomId,
+          isCamOn: result.enabled,
+          isMicOn: isMicOnRef.current,
+        });
+      } else {
+        isCamOnRef.current = false;
+        setIsCamOn(false);
+        setMediaError(formatMediaError(result.errorCode, 'camera', t));
+      }
+    } finally {
+      setCamBusy(false);
+    }
   };
 
-  // Bật/tắt micro
-  const toggleMic = () => {
-    const nextState = !isMicOn;
-    setIsMicOn(nextState);
-    webrtcRef.current?.toggleMicrophone(nextState);
-    realtimeClient.send('media:toggle', { roomId, isMicOn: nextState });
+  // Bật/tắt micro (xin quyền và khởi tạo audio track thực sự)
+  const toggleMic = async () => {
+    if (micBusy || !webrtcRef.current) return;
+    const nextState = !isMicOnRef.current;
+    setMicBusy(true);
+    setMediaError(null);
+    try {
+      const result = await webrtcRef.current.setMicrophoneEnabled(nextState);
+      if (result.ok) {
+        isMicOnRef.current = result.enabled;
+        setIsMicOn(result.enabled);
+        realtimeClient.send('media:toggle', {
+          roomId,
+          isCamOn: isCamOnRef.current,
+          isMicOn: result.enabled,
+        });
+      } else {
+        isMicOnRef.current = false;
+        setIsMicOn(false);
+        setMediaError(formatMediaError(result.errorCode, 'mic', t));
+      }
+    } finally {
+      setMicBusy(false);
+    }
   };
 
   // Bật/tắt tiếng mưa nền
@@ -661,7 +873,11 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
   // Rời phòng
   const handleLeaveRoom = () => {
-    realtimeClient.send('room:leave', { roomId });
+    if (!hasLeftRef.current) {
+      hasLeftRef.current = true;
+      realtimeClient.send('room:leave', { roomId });
+    }
+    webrtcRef.current?.destroy();
     ambientSound.stop();
     onLeave();
   };
@@ -789,22 +1005,60 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
         </div>
       </header>
 
+      {/* Cảnh báo lỗi Camera / Micro hoặc âm thanh bị trình duyệt chặn */}
+      {(mediaError || audioBlocked) && (
+        <div className="focus-alerts-bar" role="status" aria-live="polite">
+          {mediaError && (
+            <div className="focus-alert-banner error">
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{mediaError}</span>
+              <button
+                type="button"
+                className="icon-button"
+                style={{ color: '#fecaca', marginLeft: 'auto' }}
+                onClick={() => setMediaError(null)}
+                aria-label={t('Đóng thông báo', 'Dismiss alert')}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
+          {audioBlocked && (
+            <div className="focus-alert-banner info">
+              <Volume2 size={16} style={{ flexShrink: 0 }} />
+              <span>{t('Trình duyệt đang tạm tắt tự động phát âm thanh của bạn học.', 'Browser paused autoplay for peer audio.')}</span>
+              <button
+                type="button"
+                className="button button-primary"
+                style={{ fontSize: '12px', minHeight: '28px', padding: '0 12px', marginLeft: 'auto' }}
+                onClick={() => {
+                  setAudioBlocked(false);
+                  setAudioUnlockTick((n) => n + 1);
+                }}
+              >
+                {t('Bật âm thanh phòng', 'Enable Room Audio')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Focus Area (Video Grid + Optional Chat Drawer) */}
       <div className="focus-content">
         <div className={`peers-grid count-${Math.min(totalCount, 8)}`}>
           {/* Card của người dùng hiện tại (Local) */}
-          <div className="peer-card">
+          <div className={`peer-card ${isLocalSpeaking ? 'speaking' : ''}`}>
             <video
               ref={localVideoRef}
               autoPlay
               playsInline
               muted
-              className="peer-video"
+              className="peer-video peer-video-local"
               style={{ display: isCamOn ? 'block' : 'none' }}
             />
             {!isCamOn && (
               <div className="peer-avatar-fallback">
-                <div className="peer-avatar-circle">
+                <div className={`peer-avatar-circle ${isLocalSpeaking ? 'speaking' : ''}`}>
                   {user.name.charAt(0).toUpperCase()}
                 </div>
               </div>
@@ -845,7 +1099,13 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
           {/* Cards của các bạn sinh viên khác trong phòng */}
           {peerList.map((peer) => (
-            <PeerVideoCard key={peer.userId} peer={peer} />
+            <PeerVideoCard
+              key={peer.userId}
+              peer={peer}
+              audioUnlockTick={audioUnlockTick}
+              onAudioBlocked={() => setAudioBlocked(true)}
+              onAudioUnlocked={() => setAudioBlocked(false)}
+            />
           ))}
         </div>
 
@@ -915,24 +1175,35 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       <footer className="focus-dock">
         <div className="dock-controls">
           <button
-            className={`dock-btn ${isMicOn ? 'active' : 'off'}`}
-            onClick={toggleMic}
+            type="button"
+            className={`dock-btn ${isMicOn ? 'active' : 'off'} ${isLocalSpeaking ? 'speaking' : ''}`}
+            onClick={() => void toggleMic()}
+            disabled={micBusy}
+            aria-pressed={isMicOn}
+            aria-label={isMicOn ? t('Tắt micro', 'Mute microphone') : t('Bật micro', 'Unmute microphone')}
             title={isMicOn ? t('Tắt micro', 'Mute') : t('Bật micro', 'Unmute')}
           >
             {isMicOn ? <Mic size={20} /> : <MicOff size={20} />}
           </button>
 
           <button
+            type="button"
             className={`dock-btn ${isCamOn ? 'active' : 'off'}`}
-            onClick={toggleCam}
+            onClick={() => void toggleCam()}
+            disabled={camBusy}
+            aria-pressed={isCamOn}
+            aria-label={isCamOn ? t('Tắt camera', 'Turn off camera') : t('Bật camera', 'Turn on camera')}
             title={isCamOn ? t('Tắt camera', 'Stop Video') : t('Bật camera', 'Start Video')}
           >
             {isCamOn ? <Video size={20} /> : <VideoOff size={20} />}
           </button>
 
           <button
+            type="button"
             className={`dock-btn ${isAmbientOn ? 'active' : ''}`}
             onClick={toggleAmbient}
+            aria-pressed={isAmbientOn}
+            aria-label={isAmbientOn ? t('Tắt tiếng mưa nền', 'Stop Rain Sound') : t('Bật tiếng mưa nhẹ tăng tập trung', 'Gentle Rain Noise')}
             title={isAmbientOn ? t('Tắt tiếng mưa nền', 'Stop Rain Sound') : t('Bật tiếng mưa nhẹ tăng tập trung', 'Gentle Rain Noise')}
           >
             <CloudRain size={20} />
@@ -1002,27 +1273,73 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 }
 
 /**
- * Hiển thị video / avatar của từng bạn học trong phòng
+ * Hiển thị video / avatar và phát âm thanh của từng bạn học trong phòng
  */
-function PeerVideoCard({ peer }: { peer: PeerState }) {
+function PeerVideoCard({
+  peer,
+  audioUnlockTick,
+  onAudioBlocked,
+  onAudioUnlocked,
+}: {
+  peer: PeerState;
+  audioUnlockTick: number;
+  onAudioBlocked: () => void;
+  onAudioUnlocked: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  const hasLiveVideo = Boolean(
+    peer.isCamOn && peer.stream && peer.stream.getVideoTracks().some((track) => track.readyState === 'live'),
+  );
 
   useEffect(() => {
-    if (videoRef.current && peer.stream) {
-      videoRef.current.srcObject = peer.stream;
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    if (hasLiveVideo && peer.stream) {
+      const videoTracks = peer.stream.getVideoTracks().filter((track) => track.readyState === 'live');
+      videoEl.srcObject = new MediaStream(videoTracks);
+      void videoEl.play().catch(() => {});
+    } else {
+      videoEl.srcObject = null;
     }
-  }, [peer.stream]);
+  }, [peer.stream, hasLiveVideo]);
+
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    if (!audioEl) return;
+    const audioTracks = peer.stream
+      ? peer.stream.getAudioTracks().filter((track) => track.readyState === 'live')
+      : [];
+    if (audioTracks.length > 0) {
+      audioEl.srcObject = new MediaStream(audioTracks);
+      audioEl
+        .play()
+        .then(() => {
+          onAudioUnlocked();
+        })
+        .catch((err: any) => {
+          if (err?.name === 'NotAllowedError') {
+            onAudioBlocked();
+          }
+        });
+    } else {
+      audioEl.srcObject = null;
+    }
+  }, [peer.stream, audioUnlockTick]);
 
   return (
     <div className="peer-card">
+      <audio ref={audioRef} autoPlay playsInline />
       <video
         ref={videoRef}
         autoPlay
         playsInline
+        muted
         className="peer-video"
-        style={{ display: peer.isCamOn && peer.stream ? 'block' : 'none' }}
+        style={{ display: hasLiveVideo ? 'block' : 'none' }}
       />
-      {(!peer.isCamOn || !peer.stream) && (
+      {!hasLiveVideo && (
         <div className="peer-avatar-fallback">
           <div className="peer-avatar-circle">
             {peer.name.charAt(0).toUpperCase()}

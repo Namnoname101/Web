@@ -89,10 +89,14 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
 
         switch (event) {
           case 'room:join': {
-            const { roomId, passcode, currentTask } = payload;
+            const { roomId, passcode, currentTask, isCamOn, isMicOn } = payload;
             try {
+              const initialMedia = {
+                isCamOn: typeof isCamOn === 'boolean' ? isCamOn : false,
+                isMicOn: typeof isMicOn === 'boolean' ? isMicOn : false,
+              };
               // Ensure participation in DB
-              const result = await joinStudyRoom(user.id, roomId, passcode, currentTask);
+              const result = await joinStudyRoom(user.id, roomId, passcode, currentTask, initialMedia);
               currentRoomId = roomId;
 
               const peer: Peer = {
@@ -126,8 +130,10 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
 
           case 'room:leave': {
             if (currentRoomId) {
-              globalRoomHub.removePeer(currentRoomId, user.id);
-              await leaveStudyRoom(user.id, currentRoomId);
+              const removed = globalRoomHub.removePeer(currentRoomId, user.id, ws);
+              if (removed) {
+                await leaveStudyRoom(user.id, currentRoomId);
+              }
               currentRoomId = null;
             }
             break;
@@ -281,11 +287,13 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
     ws.on('close', async () => {
       globalRoomHub.unregisterUserSocket(user.id, ws);
       if (currentRoomId) {
-        globalRoomHub.removePeer(currentRoomId, user.id);
-        try {
-          await leaveStudyRoom(user.id, currentRoomId);
-        } catch {
-          // Ignore error during cleanup
+        const removed = globalRoomHub.removePeer(currentRoomId, user.id, ws);
+        if (removed) {
+          try {
+            await leaveStudyRoom(user.id, currentRoomId);
+          } catch {
+            // Ignore error during cleanup
+          }
         }
       }
     });

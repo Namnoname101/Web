@@ -186,4 +186,19 @@ describe('RoomHub (Realtime Signaling & Presence)', () => {
     // After unregistering, socket should receive no more messages
     expect(wsUser1.send).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores stale socket removal when user has already reconnected with a newer socket', () => {
+    const oldWs = createMockSocket() as any;
+    const newWs = createMockSocket() as any;
+    const otherWs = createMockSocket() as any;
+
+    hub.addPeer('room-1', { userId: 'u1', name: 'A', studentId: '1', socket: oldWs, isCamOn: false, isMicOn: false });
+    hub.addPeer('room-1', { userId: 'u2', name: 'B', studentId: '2', socket: otherWs, isCamOn: false, isMicOn: false });
+    hub.addPeer('room-1', { userId: 'u1', name: 'A', studentId: '1', socket: newWs, isCamOn: true, isMicOn: false });
+
+    const removed = hub.removePeer('room-1', 'u1', oldWs);
+    expect(removed).toBe(false);
+    expect(hub.getRoomPeers('room-1')).toHaveLength(2);
+    expect(otherWs.send).not.toHaveBeenCalledWith(expect.stringContaining('room:peer_left'));
+  });
 });

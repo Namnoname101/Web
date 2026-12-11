@@ -122,17 +122,26 @@ export class RoomHub {
 
   /**
    * Rời phòng học và thông báo cho những người còn lại.
+   * Nếu truyền expectedSocket, chỉ xóa khi socket hiện tại trùng khớp (tránh socket cũ đóng đè socket mới reconnect).
    */
-  removePeer(roomId: string, userId: string): void {
+  removePeer(roomId: string, userId: string, expectedSocket?: PeerSocket): boolean {
     const room = this.rooms.get(roomId);
-    if (!room) return;
+    if (!room) return false;
+
+    const existing = room.get(userId);
+    if (!existing) return false;
+    if (expectedSocket && existing.socket !== expectedSocket) {
+      return false;
+    }
 
     if (room.delete(userId)) {
       this.broadcastRoom(roomId, 'room:peer_left', { userId });
       if (room.size === 0) {
         this.rooms.delete(roomId);
       }
+      return true;
     }
+    return false;
   }
 
   /**

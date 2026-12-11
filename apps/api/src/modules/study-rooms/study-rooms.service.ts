@@ -62,7 +62,13 @@ export async function createStudyRoom(userId: string, data: CreateStudyRoomInput
   return room;
 }
 
-export async function joinStudyRoom(userId: string, roomId: string, passcode?: string, currentTask?: string) {
+export async function joinStudyRoom(
+  userId: string,
+  roomId: string,
+  passcode?: string,
+  currentTask?: string,
+  media?: { isCamOn?: boolean; isMicOn?: boolean },
+) {
   const db = getPrismaClient();
 
   const runWithLock = async (tx: any) => {
@@ -84,8 +90,10 @@ export async function joinStudyRoom(userId: string, roomId: string, passcode?: s
       throw new ApiError(404, 'ROOM_NOT_FOUND', 'Phòng học không tồn tại hoặc đã đóng');
     }
 
-    // Check passcode if room is locked and user is not host
-    if (room.passcode && room.hostId !== userId) {
+    const alreadyJoined = room.participants.some((p: any) => p.userId === userId);
+
+    // Check passcode if room is locked and user is not host or already verified participant
+    if (!alreadyJoined && room.passcode && room.hostId !== userId) {
       if (!passcode || passcode.trim() !== room.passcode) {
         throw new ApiError(403, 'INVALID_PASSCODE');
       }
@@ -95,7 +103,6 @@ export async function joinStudyRoom(userId: string, roomId: string, passcode?: s
       ? await tx.studyRoomParticipant.count({ where: { roomId: room.id } })
       : room.participants.length;
 
-    const alreadyJoined = room.participants.some((p: any) => p.userId === userId);
     if (!alreadyJoined && count >= room.maxParticipants) {
       throw new ApiError(409, 'ROOM_FULL');
     }
@@ -111,11 +118,13 @@ export async function joinStudyRoom(userId: string, roomId: string, passcode?: s
         roomId: room.id,
         userId,
         currentTask: currentTask?.trim() || null,
-        isCamOn: false,
-        isMicOn: false,
+        isCamOn: media?.isCamOn ?? false,
+        isMicOn: media?.isMicOn ?? false,
       },
       update: {
         currentTask: currentTask !== undefined ? currentTask.trim() || null : undefined,
+        ...(typeof media?.isCamOn === 'boolean' ? { isCamOn: media.isCamOn } : {}),
+        ...(typeof media?.isMicOn === 'boolean' ? { isMicOn: media.isMicOn } : {}),
         lastSeenAt: new Date(),
       },
     });

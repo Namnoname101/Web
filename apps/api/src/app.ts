@@ -80,6 +80,7 @@ const checkDatabaseReadiness = createReadinessCheck(
   () => getPrismaClient().$queryRaw`SELECT 1`,
 );
 
+const wsOrigin = config.webOrigin.replace(/^http/, 'ws');
 app.disable('x-powered-by');
 app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 0));
 app.use(
@@ -90,7 +91,8 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'", config.webOrigin],
+        mediaSrc: ["'self'", 'blob:'],
+        connectSrc: ["'self'", config.webOrigin, wsOrigin],
       },
     },
     crossOriginEmbedderPolicy: false,

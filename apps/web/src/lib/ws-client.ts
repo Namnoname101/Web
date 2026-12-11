@@ -1,18 +1,29 @@
 type EventCallback = (payload: any) => void;
 
-class RealtimeClient {
+const MAX_PENDING_MESSAGES = 100;
+
+export class RealtimeClient {
   private socket: WebSocket | null = null;
   private listeners = new Map<string, Set<EventCallback>>();
+  private pendingQueue: string[] = [];
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private isExplicitlyClosed = false;
-  private url: string;
+  private hasOpenedOnce = false;
+  private customUrl?: string;
 
-  constructor() {
+  constructor(url?: string) {
+    this.customUrl = url;
+  }
+
+  private resolveUrl(): string {
+    if (this.customUrl) return this.customUrl;
+    if (typeof window === 'undefined') return 'ws://localhost:3000/ws';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    this.url = `${protocol}//${window.location.host}/ws`;
+    return `${protocol}//${window.location.host}/ws`;
   }
 
   connect(): void {
+    if (typeof WebSocket === 'undefined') return;
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -20,17 +31,29 @@ class RealtimeClient {
     this.isExplicitlyClosed = false;
 
     try {
-      this.socket = new WebSocket(this.url);
+      const ws = new WebSocket(this.resolveUrl());
+      this.socket = ws;
 
-      this.socket.onopen = () => {
+      ws.onopen = () => {
+        if (this.socket !== ws) return;
         if (this.reconnectTimer) {
           clearTimeout(this.reconnectTimer);
           this.reconnectTimer = null;
         }
-        this.emitLocal('connection:open', {});
+        const isReconnect = this.hasOpenedOnce;
+        this.hasOpenedOnce = true;
+
+        const queued = this.pendingQueue.splice(0, this.pendingQueue.length);
+        for (const frame of queued) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(frame);
+          }
+        }
+
+        this.emitLocal('connection:open', { isReconnect });
       };
 
-      this.socket.onmessage = (event) => {
+      ws.onmessage = (event) => {
         try {
           const { event: evtName, payload } = JSON.parse(event.data);
           this.emitLocal(evtName, payload);
@@ -39,18 +62,20 @@ class RealtimeClient {
         }
       };
 
-      this.socket.onclose = () => {
+      ws.onclose = () => {
+        if (this.socket === ws) {
+          this.socket = null;
+        }
         this.emitLocal('connection:close', {});
-        this.socket = null;
         if (!this.isExplicitlyClosed) {
           this.scheduleReconnect();
         }
       };
 
-      this.socket.onerror = () => {
+      ws.onerror = () => {
         // Will trigger onclose and attempt reconnect
       };
-    } catch (e) {
+    } catch {
       this.scheduleReconnect();
     }
   }
@@ -64,12 +89,17 @@ class RealtimeClient {
   }
 
   send(event: string, payload: any): void {
+    const frame = JSON.stringify({ event, payload });
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ event, payload }));
-    } else {
-      // Re-attempt connect if dropped
-      this.connect();
+      this.socket.send(frame);
+      return;
     }
+
+    if (this.pendingQueue.length >= MAX_PENDING_MESSAGES) {
+      this.pendingQueue.shift();
+    }
+    this.pendingQueue.push(frame);
+    this.connect();
   }
 
   on(event: string, callback: EventCallback): () => void {
@@ -80,7 +110,6 @@ class RealtimeClient {
     }
     callbacks.add(callback);
 
-    // Return unbind function
     return () => {
       const current = this.listeners.get(event);
       if (current) {
@@ -107,13 +136,16 @@ class RealtimeClient {
 
   disconnect(): void {
     this.isExplicitlyClosed = true;
+    this.hasOpenedOnce = false;
+    this.pendingQueue = [];
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     if (this.socket) {
-      this.socket.close();
+      const ws = this.socket;
       this.socket = null;
+      ws.close();
     }
   }
 }
