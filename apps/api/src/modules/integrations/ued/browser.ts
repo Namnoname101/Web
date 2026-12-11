@@ -5,6 +5,7 @@ import { AdmissionGate } from '../../../lib/admission-gate.js';
 import { UED_LOGIN_PATH, UED_ORIGIN, trustedUedUrl, type UedAdapter, type UedRecord, mapUedRows,
   type UedTerm, type UedTermChoices, type UedTermOption, type UedWeekRange, mapUedWeekRanges, mapUedCurrentTerm,
   extractUedMatrixRow } from './adapter.js';
+import { UED_EXAM_PATH, extractUedExamRow, parseUedExamRows, previousUedTerm } from './exam.js';
 
 export type UedStorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
 export const UED_CHALLENGE_TTL_MS = 5 * 60_000;
@@ -78,7 +79,7 @@ export function allowedPortalRequest(urlString: string, method: string, resource
       && [pageEntry.path, `${pageEntry.path}/index`].includes(url.pathname) && !url.search
       && isPageEntryBody(postData)) return true;
     return !!timetableFilter && resourceType === 'document'
-      && ['/sinhvien/thoikhoabieu', '/sinhvien/thoikhoabieu/index'].includes(url.pathname)
+      && ['/sinhvien/thoikhoabieu', '/sinhvien/thoikhoabieu/index', UED_EXAM_PATH].includes(url.pathname)
       && !url.search && isTimetableFilterBody(postData, timetableFilter);
   }
   if (!['GET', 'HEAD'].includes(method)) return false;
@@ -138,7 +139,7 @@ async function openPortal(adapter: UedAdapter, storageState?: UedStorageState): 
     context.setDefaultTimeout(35_000);
     context.setDefaultNavigationTimeout(60_000);
     const page = await context.newPage();
-    const paths = ['/', '/index.php', UED_LOGIN_PATH, ...[adapter.auth.identityPath, ...adapter.auth.landingPaths,
+    const paths = ['/', '/index.php', UED_LOGIN_PATH, ...[adapter.auth.identityPath, ...adapter.auth.landingPaths, UED_EXAM_PATH,
       ...adapter.pages.flatMap(mapping => mapping.termFilter ? [mapping.path, '/sinhvien/thoikhoabieu/index', ...(mapping.entry ? [mapping.entry.path] : [])] : [mapping.path, ...(mapping.entry ? [mapping.entry.path] : [])])].map(path => {
       const url = new URL(trustedUedUrl(path)); return `${url.pathname}${url.search}`;
     })];
@@ -397,6 +398,86 @@ async function timetableTerm(portal: PortalContext, requested?: UedTerm): Promis
   return { academicYears, semesters, selected, current };
 }
 
+
+async function extractExamRowsFromPage(page: Page): Promise<Record<string, string>[]> {
+  const rows = await page.locator('#tb_xemlichthicanhan tbody tr').evaluateAll(trs =>
+    trs.map(tr => Array.from(tr.children).map(cell => (cell.textContent || '').trim()))
+      .filter(cells => cells.length >= 10)
+  ).catch(() => [] as string[][]);
+  return rows.map(extractUedExamRow);
+}
+
+async function submitExamTermFilter(portal: PortalContext, target: UedTerm): Promise<boolean> {
+  const { page } = portal;
+  const displayedYear = await page.locator('#cmb_sr_ds_nam_hoc').inputValue().catch(() => '');
+  const displayedSem = await page.locator('#cmb_sr_ds_hoc_ky').inputValue().catch(() => '');
+  if (displayedYear === target.academicYear && displayedSem === target.semester) return true;
+
+  const formInfo = await page.locator('#frmMain').evaluate(el => ({
+    action: (el as HTMLFormElement).getAttribute('action') || '',
+    method: ((el as HTMLFormElement).method || 'GET').toUpperCase(),
+  })).catch(() => null);
+  if (!formInfo || formInfo.method !== 'POST') return false;
+  if (formInfo.action && !formInfo.action.endsWith(UED_EXAM_PATH)) return false;
+
+  await page.locator('#cmb_sr_ds_nam_hoc').selectOption(target.academicYear);
+  await page.locator('#cmb_sr_ds_hoc_ky').selectOption(target.semester);
+  portal.allowTimetableFilter = target;
+  try {
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => page.waitForLoadState('domcontentloaded')),
+      page.locator('#cmb_s_sr').click(),
+    ]);
+  } finally {
+    portal.allowTimetableFilter = undefined;
+  }
+  if (await page.locator('#txt_Login_ten_dang_nhap').isVisible().catch(() => false)) return false;
+  const afterYear = await page.locator('#cmb_sr_ds_nam_hoc').inputValue().catch(() => '');
+  const afterSem = await page.locator('#cmb_sr_ds_hoc_ky').inputValue().catch(() => '');
+  return afterYear === target.academicYear && afterSem === target.semester;
+}
+
+async function readUedExams(
+  portal: PortalContext,
+  timezone: string,
+  termChoices?: UedTermChoices,
+  requestedTerm?: UedTerm,
+): Promise<UedRecord[]> {
+  const primaryTerm = requestedTerm || termChoices?.selected;
+  if (!primaryTerm) return [];
+  const { page } = portal;
+  const response = await page.goto(trustedUedUrl(UED_EXAM_PATH), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  if (!response?.ok()) return [];
+  if (await page.locator('#txt_Login_ten_dang_nhap').isVisible().catch(() => false)) return [];
+
+  const years = await selectChoices(page, '#cmb_sr_ds_nam_hoc').catch(() => []);
+  const sems = await selectChoices(page, '#cmb_sr_ds_hoc_ky').catch(() => []);
+  const hasTerm = (t: UedTerm) =>
+    years.some(o => o.value === t.academicYear) && sems.some(o => o.value === t.semester);
+
+  let examTerm = primaryTerm;
+  let rawRows: Record<string, string>[] = [];
+  if (hasTerm(primaryTerm) && await submitExamTermFilter(portal, primaryTerm)) {
+    rawRows = await extractExamRowsFromPage(page);
+  }
+
+  // During exam transition weeks the portal banner switches to the next semester
+  // before the previous semester's final exams finish. When in CURRENT mode and
+  // the live term has no exam rows yet, check the immediately preceding term too.
+  if (rawRows.length === 0 && !requestedTerm) {
+    const prev = previousUedTerm(primaryTerm);
+    if (prev && hasTerm(prev) && await submitExamTermFilter(portal, prev)) {
+      const prevRows = await extractExamRowsFromPage(page);
+      if (prevRows.length > 0) {
+        examTerm = prev;
+        rawRows = prevRows;
+      }
+    }
+  }
+
+  return parseUedExamRows(rawRows, examTerm, timezone);
+}
+
 export async function readUedPortal(adapter: UedAdapter, storageState: UedStorageState, expectedStudentId: string,
   requestedTerm?: UedTerm): Promise<{ records: UedRecord[]; storageState: UedStorageState; termChoices?: UedTermChoices; weekRanges?: UedWeekRange[] }> {
   const portal = await openPortal(adapter, storageState);
@@ -520,6 +601,16 @@ export async function readUedPortal(adapter: UedAdapter, storageState: UedStorag
             if (raw.length > 0) throw weekErr;
           }
         }
+      }
+    }
+    // Isolated read-only exam crawl: failures on the exam page never abort timetable sync.
+    if (adapter.pages.some(page => page.termFilter === 'UED_TIMETABLE')) {
+      currentStep = 'read-exams';
+      try {
+        const examRecords = await readUedExams(portal, adapter.timezone, termChoices, requestedTerm);
+        records.push(...examRecords);
+      } catch (examError) {
+        console.warn('[UED exam sync skipped]', (examError as Error)?.message || examError);
       }
     }
     return { records, storageState: await portal.context.storageState({ indexedDB: true }), termChoices, weekRanges };

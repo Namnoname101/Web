@@ -15,6 +15,7 @@ interface ExistingEvent {
 }
 
 const UED_TIMETABLE_BASELINE_CURSOR_KEY = 'uedTimetableBaselineTerms';
+const UED_EXAM_BASELINE_CURSOR_KEY = 'uedExamBaselineTerms';
 const MAX_UED_BASELINE_TERMS = 64;
 
 function uedTermKey(term: UedTerm): string {
@@ -24,8 +25,8 @@ function uedTermKey(term: UedTerm): string {
 /** A malformed marker must never make an already-synced term look new: that
  * would silently import later portal changes. Older cursors legitimately have
  * no marker and are handled by the legacy evidence checks in syncUed. */
-function readUedBaselineTerms(cursor: Prisma.JsonObject): Set<string> {
-  const value = cursor[UED_TIMETABLE_BASELINE_CURSOR_KEY];
+function readUedBaselineTerms(cursor: Prisma.JsonObject, cursorKey = UED_TIMETABLE_BASELINE_CURSOR_KEY): Set<string> {
+  const value = cursor[cursorKey];
   if (value === undefined) return new Set();
   if (!Array.isArray(value) || value.length > MAX_UED_BASELINE_TERMS
     || value.some(item => typeof item !== 'string' || !/^\d{4}:[1-3]$/.test(item))) {
@@ -288,8 +289,18 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
       if (!parsed.success) throw new ApiError(502, 'UED_TERM_MAPPING_FAILED');
       observedTerms.set(uedTermKey(parsed.data), parsed.data);
     };
+    const observedExamTerms = new Set<string>();
     if (snapshot.termChoices) rememberTerm(snapshot.termChoices.selected);
-    for (const record of snapshot.records) if (record.term) rememberTerm(record.term);
+    for (const record of snapshot.records) {
+      if (!record.term) continue;
+      if (record.category === 'EXAM') {
+        const parsed = uedTermSchema.safeParse(record.term);
+        if (!parsed.success) throw new ApiError(502, 'UED_TERM_MAPPING_FAILED');
+        observedExamTerms.add(uedTermKey(parsed.data));
+      } else {
+        rememberTerm(record.term);
+      }
+    }
     if (observedTerms.size > 1) throw new ApiError(502, 'UED_TERM_MAPPING_FAILED');
     const snapshotTerm = observedTerms.values().next().value as UedTerm | undefined;
     const snapshotTermKey = snapshotTerm ? uedTermKey(snapshotTerm) : undefined;
@@ -306,7 +317,8 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
     const user = await tx.user.findUniqueOrThrow({ where: { id: integration.userId } });
     if (user.studentId !== secret.studentId) throw new ApiError(409, 'UED_IDENTITY_MISMATCH');
     const now = new Date();
-    const baselineTerms = readUedBaselineTerms(currentCursor);
+    const baselineTerms = readUedBaselineTerms(currentCursor, UED_TIMETABLE_BASELINE_CURSOR_KEY);
+    const examBaselineTerms = readUedBaselineTerms(currentCursor, UED_EXAM_BASELINE_CURSOR_KEY);
 
     if (snapshotTerm && snapshotTermKey && !baselineTerms.has(snapshotTermKey)) {
       // Cursors written before this marker existed still contain the last
@@ -370,8 +382,9 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
       const existing = eventByExternalId.get(record.externalId);
 
       const recordTermKey = record.term ? uedTermKey(record.term) : undefined;
-      const termAlreadyBaselined = record.schedule.eventType === 'CLASS' && !!recordTermKey
-        && baselineTerms.has(recordTermKey);
+      const termAlreadyBaselined = record.category === 'EXAM'
+        ? (!!recordTermKey && examBaselineTerms.has(recordTermKey))
+        : (record.schedule.eventType === 'CLASS' && !!recordTermKey && baselineTerms.has(recordTermKey));
 
       // Only the first successful snapshot of an academic term is fixed input.
       // An unseen class in a later snapshot is a source change and continues
@@ -440,6 +453,8 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
       baselineTerms.add(snapshotTermKey);
       if (baselineTerms.size > MAX_UED_BASELINE_TERMS) throw new ApiError(409, 'UED_BASELINE_CURSOR_INVALID');
     }
+    for (const examKey of observedExamTerms) examBaselineTerms.add(examKey);
+    if (examBaselineTerms.size > MAX_UED_BASELINE_TERMS) throw new ApiError(409, 'UED_BASELINE_CURSOR_INVALID');
     if (imported) await bumpVersion(tx, user.id);
     await tx.integration.update({ where: { id: integrationId }, data: {
       encryptedSecret: encrypt({ ...secret, storageState: snapshot.storageState }, `${user.id}:UED`),
@@ -447,6 +462,7 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
       cursor: { ...currentCursor, mappedPages: adapter.pages.map(page => page.key), recordCount: snapshot.records.length,
         importedCount: imported, proposalCount: proposals,
         ...(snapshotTermKey ? { [UED_TIMETABLE_BASELINE_CURSOR_KEY]: [...baselineTerms].sort() } : {}),
+        ...(examBaselineTerms.size > 0 ? { [UED_EXAM_BASELINE_CURSOR_KEY]: [...examBaselineTerms].sort() } : {}),
         ...(snapshot.termChoices ? { uedTerm: { ...snapshot.termChoices.selected },
           uedTermChoices: JSON.parse(JSON.stringify(snapshot.termChoices)) as Prisma.InputJsonValue } : {}),
         ...(snapshot.weekRanges ? { uedWeekRanges: snapshot.weekRanges.map(week => ({ ...week })) } : {}) },

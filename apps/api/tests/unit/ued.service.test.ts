@@ -351,3 +351,105 @@ describe('connectVerifiedUed default current semester reset', () => {
     }));
   });
 });
+
+describe('UED exam schedule import and separate baseline', () => {
+  const examSchedule = {
+    externalId: 'exam-ext-1',
+    title: '[Thi · Báo cáo] Khai phá dữ liệu',
+    startTime: '2026-12-11T00:30:00.000Z',
+    endTime: '2026-12-11T02:30:00.000Z',
+    location: 'A6-402',
+    eventType: 'CLASS' as const,
+    cancelled: false,
+  };
+  const examRecord = {
+    externalId: examSchedule.externalId,
+    pageKey: 'exam',
+    category: 'EXAM',
+    title: 'Khai phá dữ liệu',
+    term: { academicYear: '2026', semester: '1' },
+    fields: { courseCode: '31231330', examDate: '11-12-2026', startTimeText: '07:30', location: 'A6-402' },
+    schedule: examSchedule,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.decrypt.mockReturnValue({ version: 1, studentId: 'TEST123', storageState: { cookies: [], origins: [] } });
+    mocks.encrypt.mockReturnValue('next-secret');
+    mocks.updateSuggestions.mockResolvedValue({ count: 0 });
+    mocks.findRecord.mockResolvedValue(null);
+    mocks.findEvents.mockResolvedValue([]);
+    mocks.findSuggestion.mockResolvedValue(null);
+    mocks.findUser.mockResolvedValue({ id: 'user1', studentId: 'TEST123', notificationsEnabled: false, scheduleVersion: 4 });
+    mocks.createEvent.mockResolvedValue({ id: 'exam-ev-1', ...examSchedule, startTime: new Date(examSchedule.startTime), endTime: new Date(examSchedule.endTime), status: 'SCHEDULED', updatedAt: new Date() });
+  });
+
+  it('imports HK1 exam records alongside HK2 timetable without term mismatch and uses a separate exam baseline', async () => {
+    const integration = {
+      id: 'integration1', userId: 'user1', provider: 'UED', status: 'CONNECTED',
+      encryptedSecret: 'old-secret', leaseToken: 'lease1',
+      cursor: { uedTermMode: 'CURRENT', uedTimetableBaselineTerms: ['2026:1', '2026:2'] },
+    };
+    mocks.findIntegration.mockResolvedValue(integration);
+    mocks.currentIntegration.mockResolvedValue(integration);
+    mocks.read.mockResolvedValue({
+      records: [
+        { ...portalRecord, term: { academicYear: '2026', semester: '2' } },
+        examRecord,
+      ],
+      termChoices: {
+        academicYears: [{ value: '2026', label: '2026-2027' }],
+        semesters: [{ value: '1', label: '1' }, { value: '2', label: '2' }],
+        selected: { academicYear: '2026', semester: '2' },
+        current: { academicYear: '2026', semester: '2' },
+      },
+      storageState: { cookies: [], origins: [] },
+    });
+
+    const result = await syncUed('integration1');
+    expect(result.imported).toBe(1);
+    expect(mocks.createEvent).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        title: '[Thi · Báo cáo] Khai phá dữ liệu',
+        location: 'A6-402',
+        source: 'SCHOOL_PORTAL',
+        externalId: 'exam-ext-1',
+      }),
+    });
+    expect(mocks.updateIntegration).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        cursor: expect.objectContaining({
+          uedExamBaselineTerms: ['2026:1'],
+        }),
+      }),
+    }));
+  });
+
+  it('proposes an update when an already-baselined exam changes room', async () => {
+    const integration = {
+      id: 'integration1', userId: 'user1', provider: 'UED', status: 'CONNECTED',
+      encryptedSecret: 'old-secret', leaseToken: 'lease1',
+      cursor: { uedTermMode: 'CURRENT', uedTimetableBaselineTerms: ['2026:1'], uedExamBaselineTerms: ['2026:1'] },
+    };
+    mocks.findIntegration.mockResolvedValue(integration);
+    mocks.currentIntegration.mockResolvedValue(integration);
+    mocks.findEvents.mockResolvedValue([{
+      id: 'exam-ev-1', externalId: 'exam-ext-1', title: examSchedule.title,
+      startTime: new Date(examSchedule.startTime), endTime: new Date(examSchedule.endTime),
+      location: 'A6-402', eventType: 'CLASS', status: 'SCHEDULED', updatedAt: new Date('2026-12-10T00:00:00Z'),
+    }]);
+    mocks.read.mockResolvedValue({
+      records: [{ ...examRecord, schedule: { ...examSchedule, location: 'B3-205' } }],
+      storageState: { cookies: [], origins: [] },
+    });
+
+    const result = await syncUed('integration1');
+    expect(result).toEqual({ records: 1, imported: 0, proposals: 1 });
+    expect(mocks.createSuggestion).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        kind: 'EVENT_CHANGE',
+        payload: expect.objectContaining({ action: 'UPDATE', eventId: 'exam-ev-1' }),
+      }),
+    }));
+  });
+});

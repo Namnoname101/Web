@@ -80,6 +80,16 @@ describe('UED URL and request boundary', () => {
       expect(isTimetableFilterBody(body + mutation, term)).toBe(false);
     }
   });
+  it('permits the read-only exam filter POST on /sinhvien/lichthi/xemlichthicanhan only during exam read', () => {
+    const term = { academicYear: '2026', semester: '1' };
+    const body = new URLSearchParams({
+      cmb_sr_ds_nam_hoc: '2026', cmb_sr_ds_hoc_ky: '1', h_app_action: '', sskey: 'fixture-not-a-session',
+    }).toString();
+    const url = 'https://qlht.ued.udn.vn/sinhvien/lichthi/xemlichthicanhan';
+    expect(allowedPortalRequest(url, 'POST', 'document', false, [], term, body)).toBe(true);
+    expect(allowedPortalRequest(url, 'POST', 'document', false, [], undefined, body)).toBe(false);
+    expect(allowedPortalRequest(url + '/public_in_search_tochucthi', 'POST', 'document', false, [], term, body)).toBe(false);
+  });
   it('rejects inconsistent field mappings before opening a browser', () => {
     expect(() => uedAdapterSchema.parse({ ...adapter, pages: [{ ...page, idField: 'missing' }] })).toThrow();
     expect(() => uedAdapterSchema.parse({ ...adapter, pages: [page, page] })).toThrow();
