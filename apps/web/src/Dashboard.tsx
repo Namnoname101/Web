@@ -7,10 +7,11 @@ import { dashboardMetrics, groupTodayByDaypart } from './dashboard-data';
 import { formatDate, minutes, timeSetting } from './lib';
 import type { AgendaItem, Bootstrap, Locale, Suggestion, Task, User, View } from './types';
 import { isSuggestionPending } from './suggestions';
+import { AiSecretaryBar } from './AiSecretary';
 import './dashboard.css';
 
 type Context = { user: User; locale: Locale; t: Translate; now: number };
-type Props = Context & { data: Bootstrap; week: string; loading: boolean; navigate: (view: View) => void; showAgenda: (item: AgendaItem) => void; showTask: (task: Task) => void; newTask: () => void; connectUed?: () => void };
+type Props = Context & { data: Bootstrap; week: string; loading: boolean; busy?: boolean; aiProvider?: 'GEMINI' | 'LOCAL_NLP'; navigate: (view: View) => void; showAgenda: (item: AgendaItem) => void; showTask: (task: Task) => void; newTask: () => void; connectUed?: () => void; runAuto?: () => void; undoAuto?: (runId: string) => void; onRefresh?: () => Promise<void> | void; onNotify?: (msg: string) => void };
 type Scope = 'TODAY' | 'UPCOMING' | 'PAST';
 
 function StatCard({ icon, label, value, note }: { icon: ReactNode; label: string; value: string; note: string }) {
@@ -24,6 +25,33 @@ function itemKind(item: AgendaItem, t: Translate) {
   if (item.kind === 'CLASS') return t('Lớp học', 'Class');
   if (item.kind === 'DEADLINE') return t('Mốc lịch cũ', 'Legacy calendar item');
   return t('Lịch cá nhân', 'Personal event');
+}
+
+function automationTriggerLabel(trigger: string, t: Translate) {
+  const map: Record<string, [string, string]> = {
+    TASK_CREATED: ['Thêm công việc', 'Task added'],
+    TASK_UPDATED: ['Cập nhật công việc', 'Task updated'],
+    EVENT_CHANGED: ['Thay đổi lịch', 'Event changed'],
+    CONFLICT_RECOVERY: ['Tự dời lịch trùng', 'Conflict resolved'],
+    UED_SYNCED: ['Đồng bộ UED', 'UED synced'],
+    TIMETABLE_IMPORTED: ['Nhập thời khóa biểu', 'Timetable imported'],
+    AI_SECRETARY: ['Điều phối nhanh', 'Quick Schedule'],
+    MANUAL_AUTO: ['Xếp lịch tự động', 'Auto-scheduled'],
+    WORKER_SWEEP: ['Tự động cập nhật', 'Automatic update'],
+    MISSED_SESSION_RECOVERY: ['Tự động cập nhật', 'Automatic update'],
+    SETTINGS_UPDATED: ['Đổi cài đặt', 'Settings updated'],
+  };
+  return map[trigger] ? t(...map[trigger]) : t('Cập nhật lịch', 'Schedule update');
+}
+
+function automationStatusLabel(status: string, t: Translate) {
+  const map: Record<string, [string, string]> = {
+    APPLIED: ['Đã áp dụng', 'Applied'],
+    PARTIAL: ['Xếp một phần', 'Partial'],
+    UNDONE: ['Đã hoàn tác', 'Undone'],
+    NO_CHANGES: ['Không có thay đổi', 'No changes'],
+  };
+  return map[status] ? t(...map[status]) : status;
 }
 
 function DashboardAgendaItem({ item, user, locale, t, now, showDate, open }: Context & { item: AgendaItem; showDate: boolean; open: () => void }) {
@@ -75,7 +103,7 @@ function DeadlineRow({ task, user, locale, t, now, open }: Context & { task: Tas
   return <button className="dash-task-row" onClick={open}><span className="dash-task-check" aria-hidden="true" /><span className="dash-task-copy"><strong>{task.title}</strong><span className={Date.parse(task.deadline) < now ? 'dash-overdue' : ''}>Deadline {formatDate(task.deadline, user.timezone, 'dd/MM · HH:mm', locale)} · {minutes(task.durationMinutes, locale)}{Date.parse(task.deadline) < now && ` · ${t('Quá hạn', 'Overdue')}`}</span><small><CalendarCheck2 size={12} />{task.isScheduled ? t('Đã xếp lịch', 'Scheduled') : t('Chưa xếp đủ lịch', 'Not fully scheduled')}</small></span><PriorityBadge priority={task.priority} t={t} /></button>;
 }
 
-export function Dashboard({ data, user, locale, t, now, week, loading, navigate, showAgenda, showTask, newTask, connectUed }: Props) {
+export function Dashboard({ data, user, locale, t, now, week, loading, busy, aiProvider, navigate, showAgenda, showTask, newTask, connectUed, runAuto, undoAuto, onRefresh, onNotify }: Props) {
   const agenda = useMemo(() => buildAgendaView(data.agendaOverview, data.tasks, now, t('Phiên tự học', 'Study session')), [data.agendaOverview, data.tasks, now, locale]);
   const metrics = useMemo(() => dashboardMetrics(data, now, week, user.timezone), [data, now, week, user.timezone]);
   const pending = useMemo(() => data.suggestions.filter((item: Suggestion) => isSuggestionPending(item, now)), [data.suggestions, now]);
@@ -104,6 +132,15 @@ export function Dashboard({ data, user, locale, t, now, week, loading, navigate,
         <button className="button button-quiet" onClick={newTask}><Plus size={16} />{t('Thêm việc', 'New task')}</button>
         <button className="button button-primary" onClick={openPlanner}><CalendarCheck2 size={16} />{t('Gợi ý xếp lịch', 'Plan my time')}</button>
       </div>} />
+
+    <AiSecretaryBar
+      user={user}
+      locale={locale}
+      t={t}
+      providerHint={aiProvider}
+      onApplied={() => onRefresh?.()}
+      onNotify={onNotify}
+    />
 
     {(!guideDismissed || completedCount < 3) && (
       <section className="dash-guide-banner" aria-label={t('Hướng dẫn bắt đầu nhanh', 'Quick start guide')}>
@@ -202,7 +239,7 @@ export function Dashboard({ data, user, locale, t, now, week, loading, navigate,
         </span>
         <div className="dash-next-copy">
           <span className="app-eyebrow">
-            {todayFinished ? t('🎉 ĐÃ XONG LỊCH HÔM NAY', '🎉 ALL DONE FOR TODAY') : focusCurrent ? t('ĐANG DIỄN RA', 'IN PROGRESS') : t('LỊCH TIẾP THEO', 'NEXT ACTIVITY')}
+            {todayFinished ? t('ĐÃ HOÀN THÀNH LỊCH HÔM NAY', 'ALL DONE FOR TODAY') : focusCurrent ? t('ĐANG DIỄN RA', 'IN PROGRESS') : t('LỊCH TIẾP THEO', 'NEXT ACTIVITY')}
           </span>
           <h2>
             {todayFinished ? (
@@ -253,7 +290,7 @@ export function Dashboard({ data, user, locale, t, now, week, loading, navigate,
         {metrics.activeTasks.length ? <div className="dash-task-list">{metrics.activeTasks.slice(0, 4).map((task: Task) => <DeadlineRow key={task.id} task={task} user={user} locale={locale} t={t} now={now} open={() => showTask(task)} />)}<button className="text-link" onClick={() => navigate('tasks')}>{t('Xem công việc', 'View tasks')}<ArrowRight size={14} /></button></div> : <Empty icon={<CheckCheck size={22} />} title={t('Chưa có việc cần làm', 'No active tasks')} description={t('Thêm công việc với deadline và thời lượng để nhận đề xuất.', 'Add a task with a deadline and duration to receive a plan.')} action={<button className="button button-secondary" onClick={newTask}><Plus size={16} />{t('Thêm công việc', 'Add task')}</button>} />}
       </Panel>
     </div><div className="dash-stack">
-      <Panel className="dash-planner"><span className="dash-planner-icon"><CalendarCheck2 size={22} /></span><span className="app-eyebrow">{t('ĐỀ XUẤT LỊCH', 'SCHEDULE SUGGESTIONS')}</span><h2>{t(`${plans.length} đề xuất tự học đang chờ xác nhận`, `${plans.length} study plans awaiting confirmation`)}</h2><p>{t('Các phiên đề xuất chưa được thêm vào lịch. Bạn xem lại và xác nhận trước khi áp dụng.', 'Proposed sessions are not on your calendar. Review and confirm before applying.')}</p>{pending.length > plans.length && <p>{t(`${pending.length - plans.length} đề xuất thay đổi lịch khác cần xem.`, `${pending.length - plans.length} other calendar changes to review.`)}</p>}<button className="button button-primary" onClick={openPlanner}>{t('Xem đề xuất', 'Review suggestions')}<ArrowRight size={15} /></button></Panel>
+      <Panel className="dash-planner"><span className="dash-planner-icon"><CalendarCheck2 size={22} /></span><span className="app-eyebrow">{user.automationMode === 'SEMI_AUTO' ? t('CHẾ ĐỘ BÁN TỰ ĐỘNG', 'SEMI-AUTO MODE') : t('LẬP LỊCH TỰ ĐỘNG', 'AUTOMATIC SCHEDULING')}</span><h2>{user.automationMode === 'SEMI_AUTO' ? t(`${plans.length} đề xuất tự học đang chờ xác nhận`, `${plans.length} study plans awaiting confirmation`) : t('Hệ thống đang tự động xếp & tối ưu lịch', 'Automatic scheduling is active')}</h2><p>{user.automationMode === 'SEMI_AUTO' ? t('Bạn đang bật chế độ duyệt tay trước khi áp dụng lịch.', 'Manual review mode is enabled before calendar updates.') : t('Mỗi khi thêm công việc, đổi sự kiện hoặc đồng bộ UED, hệ thống tự xếp lại lịch ngay và cho phép hoàn tác.', 'Whenever you add tasks, change events, or sync UED, your schedule updates automatically with undo support.')}</p>{!!data.automationRuns?.length && <div style={{ display: 'grid', gap: 6, margin: '8px 0 12px', fontSize: 12 }}>{data.automationRuns.slice(0, 3).map(run => <div key={run.id} style={{ padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}><span><strong>{automationTriggerLabel(run.trigger, t)}</strong> · {locale === 'vi' ? run.summaryVi : run.summaryEn}<br /><small className="muted">{formatDate(run.createdAt, user.timezone, 'dd/MM HH:mm', locale)} · {automationStatusLabel(run.status, t)}</small></span>{undoAuto && (run.status === 'APPLIED' || run.status === 'PARTIAL') && run.blocksCreated > 0 && <button className="button button-quiet small-button" disabled={busy} onClick={() => undoAuto(run.id)}>{t('Hoàn tác', 'Undo')}</button>}</div>)}</div>}<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{runAuto && <button className="button button-primary" disabled={busy} onClick={runAuto}>{t('Tự động xếp ngay', 'Auto-schedule now')}<ArrowRight size={15} /></button>}<button className="button button-quiet" onClick={openPlanner}>{t('Xem đề xuất', 'Review suggestions')}</button></div></Panel>
       <Panel title={t('Quy tắc xếp lịch', 'Scheduling rules')} className="dash-rules">
         <dl><div><dt>{t('Có thể xếp tự học', 'Active hours')}</dt><dd>{timeSetting(user.activeStartTime)}–{timeSetting(user.activeEndTime)}</dd></div><div><dt>{t('Giờ nghỉ', 'Break')}</dt><dd>{timeSetting(user.breakStartTime)}–{timeSetting(user.breakEndTime)}</dd></div><div><dt>{t('Di chuyển', 'Travel buffer')}</dt><dd>{user.travelMinutes} {t('phút', 'min')}</dd></div><div><dt>{t('Phiên tối thiểu', 'Minimum session')}</dt><dd>{user.minBlockMinutes} {t('phút', 'min')}</dd></div></dl><p>{user.timezone}</p><button className="button button-quiet" onClick={() => navigate('settings')}><Settings2 size={15} />{t('Mở cài đặt', 'Open settings')}</button>
       </Panel>

@@ -23,5 +23,15 @@ export const settingsInput = z.object({
   minBlockMinutes: z.number().int().min(15).max(120),
   travelMinutes: z.number().int().min(0).max(120), studyLocation: location,
   notificationsEnabled: z.boolean(),
+  // Optional new automation & multi-channel notification settings (backwards-compatible with older payloads)
+  automationMode: z.enum(['FULL_AUTO', 'SEMI_AUTO']).optional(),
+  autoApplySchoolChanges: z.boolean().optional(),
+  autoRescheduleOnConflict: z.boolean().optional(),
+  reminderLeadMinutes: z.number().int().min(5).max(120).optional(),
+  deadlineAlertHours: z.array(z.number().int().min(1).max(168)).min(1).max(6).optional(),
+  emailNotificationsEnabled: z.boolean().optional(),
+  telegramNotificationsEnabled: z.boolean().optional(),
+  browserNotificationsEnabled: z.boolean().optional(),
+  contactEmail: z.string().trim().email().max(320).nullable().optional().or(z.literal('')),
 }).refine(v => v.activeStartTime < v.activeEndTime && v.breakStartTime >= v.activeStartTime && v.breakStartTime < v.breakEndTime && v.breakEndTime <= v.activeEndTime, { message: 'Break must be within active hours', path: ['breakStartTime'] });
 export const horizonInput = z.object({ fromDate: instant, toDate: instant }).refine(v => +v.toDate > +v.fromDate && +v.toDate - +v.fromDate <= 90 * 86_400_000, { message: 'Choose a range of at most 90 days' });

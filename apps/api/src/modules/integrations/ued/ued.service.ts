@@ -7,6 +7,8 @@ import { safeErrorSummary } from '../../../lib/safe-error.js';
 import { getUedAdapter, uedTermSchema, type UedRecord, type UedSchedule, type UedTerm } from './adapter.js';
 import { readUedPortal, type UedStorageState } from './browser.js';
 import { expandTimetable } from './timetable.js';
+import { AutomationService } from '../../scheduling/automation.service.js';
+import { getSystemPolicy, recordUedPortalFailure, recordUedPortalSuccess } from '../../system/policy.service.js';
 
 interface UedSecret { version: 1; studentId: string; storageState: UedStorageState }
 interface ExistingEvent {
@@ -123,14 +125,55 @@ export async function connectVerifiedUed(identity: { studentId: string; name?: s
       user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) throw new ApiError(401, 'AUTH_REQUIRED');
       if (user.isDemo) throw new ApiError(409, 'UED_DEMO_LINK_FORBIDDEN');
+      if (user.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED');
+      if (user.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL');
       if (user.studentId && user.studentId !== identity.studentId) throw new ApiError(409, 'UED_IDENTITY_MISMATCH');
-      const owner = await tx.user.findUnique({ where: { studentId: identity.studentId } });
+      const owner = typeof tx.user.findFirst === 'function'
+        ? await tx.user.findFirst({ where: { studentId: { equals: identity.studentId, mode: 'insensitive' } } })
+        : await tx.user.findUnique({ where: { studentId: identity.studentId } });
       if (owner && owner.id !== userId) throw new ApiError(409, 'UED_ALREADY_LINKED');
       user = await tx.user.update({ where: { id: userId }, data: { studentId: identity.studentId } });
     } else {
-      user = await tx.user.upsert({ where: { studentId: identity.studentId }, update: {},
-        create: { studentId: identity.studentId, email: `${identity.studentId}@students.ued.invalid`,
-          name: identity.name || identity.studentId } });
+      const existingUser = typeof tx.user.findFirst === 'function'
+        ? await tx.user.findFirst({ where: { studentId: { equals: identity.studentId, mode: 'insensitive' } } })
+        : await tx.user.findUnique({ where: { studentId: identity.studentId } });
+      if (existingUser) {
+        if (existingUser.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED', existingUser.suspendedReason || 'Tài khoản đã bị tạm khóa bởi quản trị viên.');
+        if (existingUser.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL', 'Tài khoản của bạn đang chờ quản trị viên phê duyệt.');
+        user = existingUser;
+      } else {
+        const policy = typeof tx.systemPolicy?.findUnique === 'function' ? await getSystemPolicy(tx) : null;
+        const whitelistEntry = typeof tx.accessWhitelist?.findFirst === 'function'
+          ? await tx.accessWhitelist.findFirst({
+              where: {
+                claimedByUserId: null,
+                studentId: { equals: identity.studentId, mode: 'insensitive' },
+              },
+            })
+          : null;
+        if (policy?.registrationMode === 'CLOSED') {
+          throw new ApiError(403, 'REGISTRATION_CLOSED', 'Hệ thống tạm thời đóng đăng ký mới. Vui lòng liên hệ quản trị viên.');
+        }
+        if (policy?.registrationMode === 'WHITELIST_ONLY' && !whitelistEntry) {
+          throw new ApiError(403, 'REGISTRATION_WHITELIST_ONLY', 'Hiện tại hệ thống chỉ cho phép đăng ký với MSSV nằm trong danh sách duyệt trước (Whitelist).');
+        }
+        const initialStatus = whitelistEntry
+          ? 'ACTIVE'
+          : (policy?.registrationMode === 'ADMIN_APPROVAL' ? 'PENDING_APPROVAL' : 'ACTIVE');
+        user = await tx.user.create({
+          data: {
+            studentId: identity.studentId,
+            email: `${identity.studentId}@students.ued.invalid`,
+            name: identity.name || identity.studentId,
+            role: whitelistEntry?.role || 'STUDENT',
+            status: initialStatus,
+            ...(policy ? { automationMode: policy.defaultAutomationMode } : {}),
+          },
+        });
+        if (whitelistEntry) {
+          await tx.accessWhitelist.update({ where: { id: whitelistEntry.id }, data: { claimedByUserId: user.id } });
+        }
+      }
     }
     const existingIntegration = await tx.integration.findUnique({
       where: { userId_provider: { userId: user.id, provider: 'UED' } },
@@ -305,7 +348,7 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
     const snapshotTerm = observedTerms.values().next().value as UedTerm | undefined;
     const snapshotTermKey = snapshotTerm ? uedTermKey(snapshotTerm) : undefined;
 
-    return await withUser(integration.userId, async tx => {
+    const syncedResult = await withUser(integration.userId, async tx => {
     const current = await tx.integration.findUnique({ where: { id: integrationId } });
     // Disconnect/reconnect wins over an in-flight crawl: no records, secrets or
     // proposals may be written from the previous session after that decision.
@@ -347,7 +390,10 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
       externalId: { in: scheduledRows.map(record => record.externalId) } } });
     const eventByExternalId = new Map(events.map(event => [event.externalId, event]));
     let imported = 0;
+    let autoApplied = 0;
+    let autoMovedCount = 0;
     let proposals = 0;
+    const automation = new AutomationService();
     if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
       for (let i = 0; i < snapshot.records.length; i += 50) {
         const batch = snapshot.records.slice(i, i + 50);
@@ -420,6 +466,82 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
         await expirePendingUedProposals(tx, user.id, record.externalId);
         continue;
       }
+
+      // Optional opt-in: auto-apply verified CREATE/UPDATE/CANCEL changes from UED without manual click.
+      // REVIEW actions (restoring a previously cancelled event) still wait for explicit confirmation.
+      if (user.autoApplySchoolChanges && (change.action === 'CREATE' || change.action === 'UPDATE' || change.action === 'CANCEL')) {
+        let appliedOk = false;
+        if (change.action === 'CANCEL' && existing) {
+          await tx.event.update({
+            where: { id: existing.id },
+            data: { status: 'CANCELLED', sourceMetadata: { provider: 'UED', autoApplied: true, updatedAt: now.toISOString(), pageKey: record.pageKey } },
+          });
+          eventByExternalId.set(record.externalId, { ...existing, status: 'CANCELLED', updatedAt: now });
+          appliedOk = true;
+        } else if (change.action === 'UPDATE' && existing) {
+          const nextInterval = {
+            startTime: new Date(change.changes.startTime),
+            endTime: new Date(change.changes.endTime),
+          };
+          try {
+            const { movedBlocks } = await automation.resolveEventConflictsAndReschedule(tx, user.id, nextInterval, existing.id, true);
+            const updated = await tx.event.update({
+              where: { id: existing.id },
+              data: {
+                title: change.changes.title,
+                startTime: nextInterval.startTime,
+                endTime: nextInterval.endTime,
+                location: change.changes.location,
+                eventType: change.changes.eventType,
+                sourceMetadata: {
+                  provider: 'UED', fixed: true, autoApplied: true, updatedAt: now.toISOString(), pageKey: record.pageKey,
+                  ...(record.term ? { term: { ...record.term } } : {}),
+                },
+              },
+            });
+            eventByExternalId.set(record.externalId, updated);
+            autoMovedCount += movedBlocks.length;
+            appliedOk = true;
+          } catch (err) {
+            if (!(err instanceof ApiError && err.code === 'TIME_CONFLICT')) throw err;
+          }
+        } else if (change.action === 'CREATE') {
+          const nextInterval = {
+            startTime: new Date(change.changes.startTime),
+            endTime: new Date(change.changes.endTime),
+          };
+          try {
+            const { movedBlocks } = await automation.resolveEventConflictsAndReschedule(tx, user.id, nextInterval, undefined, true);
+            const created = await tx.event.create({
+              data: {
+                userId: user.id,
+                title: change.changes.title,
+                startTime: nextInterval.startTime,
+                endTime: nextInterval.endTime,
+                location: change.changes.location,
+                eventType: change.changes.eventType,
+                status: 'SCHEDULED',
+                source: 'SCHOOL_PORTAL',
+                externalId: record.externalId,
+                sourceMetadata: {
+                  provider: 'UED', fixed: true, autoApplied: true, importedAt: now.toISOString(), pageKey: record.pageKey,
+                  ...(record.term ? { term: { ...record.term } } : {}),
+                },
+              },
+            });
+            eventByExternalId.set(record.externalId, created);
+            autoMovedCount += movedBlocks.length;
+            appliedOk = true;
+          } catch (err) {
+            if (!(err instanceof ApiError && err.code === 'TIME_CONFLICT')) throw err;
+          }
+        }
+        if (appliedOk) {
+          await expirePendingUedProposals(tx, user.id, record.externalId);
+          autoApplied++;
+          continue;
+        }
+      }
       const sourceKey = `ued:${hash(JSON.stringify({ record: record.externalId, change: uedChangeIdentity(change) }))}`;
       // A later observation for the same occurrence supersedes any older,
       // still-pending interpretation (including proposals made by an older
@@ -455,12 +577,12 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
     }
     for (const examKey of observedExamTerms) examBaselineTerms.add(examKey);
     if (examBaselineTerms.size > MAX_UED_BASELINE_TERMS) throw new ApiError(409, 'UED_BASELINE_CURSOR_INVALID');
-    if (imported) await bumpVersion(tx, user.id);
+    if (imported || autoApplied) await bumpVersion(tx, user.id);
     await tx.integration.update({ where: { id: integrationId }, data: {
       encryptedSecret: encrypt({ ...secret, storageState: snapshot.storageState }, `${user.id}:UED`),
       lastSyncAt: now, nextSyncAt: new Date(+now + 15 * 60_000), failures: 0, lastError: null,
       cursor: { ...currentCursor, mappedPages: adapter.pages.map(page => page.key), recordCount: snapshot.records.length,
-        importedCount: imported, proposalCount: proposals,
+        importedCount: imported, autoAppliedCount: autoApplied, proposalCount: proposals,
         ...(snapshotTermKey ? { [UED_TIMETABLE_BASELINE_CURSOR_KEY]: [...baselineTerms].sort() } : {}),
         ...(examBaselineTerms.size > 0 ? { [UED_EXAM_BASELINE_CURSOR_KEY]: [...examBaselineTerms].sort() } : {}),
         ...(snapshot.termChoices ? { uedTerm: { ...snapshot.termChoices.selected },
@@ -468,15 +590,33 @@ export async function syncUed(integrationId: string, requestedTerm?: UedTerm): P
         ...(snapshot.weekRanges ? { uedWeekRanges: snapshot.weekRanges.map(week => ({ ...week })) } : {}) },
     } });
     if (imported && user.notificationsEnabled) await tx.notification.create({ data: { userId: user.id,
+      category: 'SYNC_UPDATE', actionUrl: '#calendar',
       titleVi: 'Đã thêm lịch học cố định từ UED', titleEn: 'Your fixed UED timetable is ready',
       bodyVi: `${imported} buổi học đã được thêm thẳng vào lịch và sẽ được giữ cố định khi xếp task.`,
       bodyEn: `${imported} class meetings were added directly to your calendar and remain fixed while tasks are planned.` } });
+    if (autoApplied && user.notificationsEnabled) await tx.notification.create({ data: { userId: user.id,
+      category: 'SYNC_UPDATE', actionUrl: '#calendar',
+      titleVi: 'Đã tự động cập nhật thay đổi từ UED', titleEn: 'Applied UED schedule updates automatically',
+      bodyVi: `${autoApplied} thay đổi lịch học đã xác minh từ cổng UED đã được áp dụng tự động${autoMovedCount ? ` (tự dời ${autoMovedCount} phiên tự học)` : ''}.`,
+      bodyEn: `${autoApplied} verified UED schedule updates were applied automatically${autoMovedCount ? ` (rescheduled ${autoMovedCount} study block(s))` : ''}.` } });
     if (proposals && user.notificationsEnabled) await tx.notification.create({ data: { userId: user.id,
+      category: 'SYNC_UPDATE', actionUrl: '#calendar/suggestions',
       titleVi: 'Có cập nhật lịch từ UED', titleEn: 'UED schedule updates are ready',
       bodyVi: `${proposals} đề xuất đang chờ bạn xem và xác nhận. Lịch hiện tại chưa thay đổi.`,
       bodyEn: `${proposals} proposals are waiting for your review. Your confirmed calendar has not changed.` } });
-    return { records: snapshot.records.length, imported, proposals };
-  }); } catch (error) {
+    return { records: snapshot.records.length, imported, autoApplied, autoMovedCount, proposals, userId: user.id, automationMode: user.automationMode };
+  });
+    recordUedPortalSuccess();
+    if ((syncedResult.imported > 0 || syncedResult.autoApplied > 0 || syncedResult.autoMovedCount > 0)
+      && (syncedResult.automationMode === 'FULL_AUTO' || syncedResult.autoMovedCount > 0)) {
+      await new AutomationService().autoScheduleUser(syncedResult.userId, 'UED_SYNCED', {
+        movedCount: syncedResult.autoMovedCount,
+        ...(syncedResult.autoMovedCount > 0 ? { forceFullAuto: true } : {}),
+      }).catch(() => undefined);
+    }
+    return { records: syncedResult.records, imported: syncedResult.imported, proposals: syncedResult.proposals };
+  } catch (error) {
+    recordUedPortalFailure((error as { code?: string })?.code || 'UED_SYNC_FAILED');
     logUnexpectedUed('persist', error);
     throw error;
   }

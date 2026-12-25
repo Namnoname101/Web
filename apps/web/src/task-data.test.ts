@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blockMinutes, filterTasks, isActiveTask, sessionDurationLabel, taskDeadlineInput, taskMetrics, taskSessionSummary } from './task-data';
-import type { ScheduleBlock, Task, TaskBlocksResponse } from './types';
+import { blockMinutes, buildMilestoneBreakdown, estimateFeasibility, extractUpcomingCoursePrompts, filterTasks, inferSmartPriority, isActiveTask, sessionDurationLabel, suggestDurationMinutes, taskDeadlineInput, taskMetrics, taskSessionSummary } from './task-data';
+import type { CalendarEvent, ScheduleBlock, Task, TaskBlocksResponse, User } from './types';
 
 const now = Date.parse('2026-09-14T05:00:00Z');
 const task: Task = { id: 'task', title: 'Báo cáo', notes: 'SQL', location: null, durationMinutes: 120, deadline: '2026-09-15T15:00:00Z', priority: 'HIGH', status: 'PENDING', isScheduled: false, isSplittable: true };
@@ -72,5 +72,66 @@ describe('Editing deadlines', () => {
   });
   it('rejects nonexistent local times instead of silently shifting them', () => {
     expect(() => taskDeadlineInput('2026-03-08T02:30', 'America/New_York')).toThrow();
+  });
+});
+
+describe('Smart task helpers (priority, duration, feasibility, courses, milestones)', () => {
+  const sampleUser: Pick<User, 'timezone' | 'activeStartTime' | 'activeEndTime' | 'breakStartTime' | 'breakEndTime' | 'travelMinutes'> = {
+    timezone: 'Asia/Ho_Chi_Minh',
+    activeStartTime: '07:00',
+    activeEndTime: '22:00',
+    breakStartTime: '11:30',
+    breakEndTime: '13:00',
+    travelMinutes: 15,
+  };
+
+  it('infers priority automatically from urgency keywords and deadline window', () => {
+    expect(inferSmartPriority('Ôn thi CSDL', now + 10 * 86_400_000, now, 60).priority).toBe('HIGH');
+    expect(inferSmartPriority('Làm bài tập nhỏ', now + 24 * 3_600_000, now, 60).priority).toBe('HIGH');
+    expect(inferSmartPriority('Đọc thêm tài liệu', now + 14 * 86_400_000, now, 60).priority).toBe('LOW');
+    expect(inferSmartPriority('Viết báo cáo tuần', now + 5 * 86_400_000, now, 60).priority).toBe('MEDIUM');
+  });
+
+  it('suggests duration from common Vietnamese academic keywords', () => {
+    expect(suggestDurationMinutes('Hoàn thiện đồ án tốt nghiệp')).toBe(180);
+    expect(suggestDurationMinutes('Chuẩn bị slide thuyết trình')).toBe(120);
+    expect(suggestDurationMinutes('Đọc chương 3')).toBe(45);
+    expect(suggestDurationMinutes('Bài tập tuần 4')).toBe(60);
+  });
+
+  it('estimates live feasibility without double-counting overlapping busy intervals', () => {
+    const startDay = Date.parse('2026-09-14T00:00:00Z'); // 07:00 +07:00
+    const endWindow = Date.parse('2026-09-14T04:00:00Z'); // 11:00 +07:00 (240 min active)
+    const overlappingEvents: CalendarEvent[] = [
+      { id: 'e1', title: 'Class A', startTime: '2026-09-14T01:00:00Z', endTime: '2026-09-14T02:00:00Z', location: null, eventType: 'CLASS', status: 'SCHEDULED', source: 'SCHOOL_PORTAL' },
+      { id: 'e2', title: 'Class B', startTime: '2026-09-14T01:30:00Z', endTime: '2026-09-14T02:30:00Z', location: null, eventType: 'PERSONAL', status: 'SCHEDULED', source: 'MANUAL' },
+    ];
+    const comfort = estimateFeasibility({ ...sampleUser, travelMinutes: 0 }, overlappingEvents, [], startDay, endWindow, 90);
+    // 240m - 90m merged busy = 150m free >= 90 * 1.5 (135) -> COMFORTABLE
+    expect(comfort.freeMinutes).toBe(150);
+    expect(comfort.status).toBe('COMFORTABLE');
+
+    const overloaded = estimateFeasibility({ ...sampleUser, travelMinutes: 0 }, overlappingEvents, [], startDay, endWindow, 180);
+    expect(overloaded.status).toBe('OVERLOADED');
+    expect(overloaded.deficitMinutes).toBe(30);
+  });
+
+  it('extracts deduplicated upcoming course prep prompts', () => {
+    const events: CalendarEvent[] = [
+      { id: 'c1', title: 'Lập trình Web', startTime: new Date(now + 2 * 3_600_000).toISOString(), endTime: new Date(now + 4 * 3_600_000).toISOString(), location: null, eventType: 'CLASS', status: 'SCHEDULED', source: 'SCHOOL_PORTAL' },
+      { id: 'c2', title: 'Lập trình Web', startTime: new Date(now + 26 * 3_600_000).toISOString(), endTime: new Date(now + 28 * 3_600_000).toISOString(), location: null, eventType: 'CLASS', status: 'SCHEDULED', source: 'SCHOOL_PORTAL' },
+      { id: 'c3', title: 'Cơ sở dữ liệu', startTime: new Date(now + 6 * 3_600_000).toISOString(), endTime: new Date(now + 8 * 3_600_000).toISOString(), location: null, eventType: 'CLASS', status: 'SCHEDULED', source: 'SCHOOL_PORTAL' },
+    ];
+    const prompts = extractUpcomingCoursePrompts(events, now, 'Asia/Ho_Chi_Minh');
+    expect(prompts.map(p => p.courseTitle)).toEqual(['Lập trình Web', 'Cơ sở dữ liệu']);
+  });
+
+  it('builds 3 progressive milestones summing to total duration', () => {
+    const deadlineIso = new Date(now + 5 * 86_400_000).toISOString();
+    const milestones = buildMilestoneBreakdown('Đồ án AI', deadlineIso, now, 240, 30, 'vi');
+    expect(milestones).toHaveLength(3);
+    expect(milestones.reduce((s, m) => s + m.durationMinutes, 0)).toBe(240);
+    expect(Date.parse(milestones[0].deadline)).toBeLessThan(Date.parse(milestones[1].deadline));
+    expect(Date.parse(milestones[1].deadline)).toBeLessThanOrEqual(Date.parse(milestones[2].deadline));
   });
 });

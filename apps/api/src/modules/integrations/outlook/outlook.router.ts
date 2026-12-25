@@ -5,7 +5,10 @@ import { config } from '../../../config.js';
 import { decrypt, encrypt, hash, token } from '../../../lib/crypto.js';
 import { ApiError } from '../../../lib/errors.js';
 import { lockUser } from '../../../lib/transaction.js';
+import { recordAuditLog, requestIp } from '../../../lib/audit.js';
 import { cookie, cookieOptions, issueSession, requireUser } from '../../auth/session.js';
+import { getSystemPolicy } from '../../system/policy.service.js';
+import { dispatchNotification } from '../../notifications/notification.service.js';
 import { authorizationUrl, graphGet, pkcePair, requestTokens, schoolEmail,
   type MicrosoftProfile, type MicrosoftTokens } from './oauth.js';
 
@@ -51,10 +54,13 @@ async function finishIdentity(profile: MicrosoftProfile, tokens: MicrosoftTokens
       if (consumed.count !== 1) throw new ApiError(409, 'OAUTH_ATTEMPT_CANCELLED');
     };
     let user = await tx.user.findUnique({ where: { microsoftId: profile.id } });
+    let createdPendingApproval = false;
     if (linkedUserId) {
       await lockUser(tx, linkedUserId);
       const current = await tx.user.findUnique({ where: { id: linkedUserId } });
       if (!current || current.isDemo) throw new ApiError(403, 'ACCOUNT_LINK_NOT_ALLOWED');
+      if (current.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED');
+      if (current.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL');
       if ((user && user.id !== current.id) || (current.microsoftId && current.microsoftId !== profile.id)) {
         throw new ApiError(409, 'MICROSOFT_ACCOUNT_ALREADY_LINKED');
       }
@@ -67,7 +73,37 @@ async function finishIdentity(profile: MicrosoftProfile, tokens: MicrosoftTokens
       user = await tx.user.update({ where: { id: current.id }, data: { microsoftId: profile.id, email } });
     } else if (!user) {
       if (await tx.user.findUnique({ where: { email } })) throw new ApiError(409, 'ACCOUNT_LINK_REQUIRED');
-      user = await tx.user.create({ data: { email, name: (profile.displayName || email.split('@')[0]).slice(0, 120), microsoftId: profile.id } });
+      const policy = typeof tx.systemPolicy?.findUnique === 'function' ? await getSystemPolicy(tx) : null;
+      const whitelistEntry = typeof tx.accessWhitelist?.findFirst === 'function'
+        ? await tx.accessWhitelist.findFirst({ where: { claimedByUserId: null, email } })
+        : null;
+      if (policy?.registrationMode === 'CLOSED') {
+        throw new ApiError(403, 'REGISTRATION_CLOSED');
+      }
+      if (policy?.registrationMode === 'WHITELIST_ONLY' && !whitelistEntry) {
+        throw new ApiError(403, 'REGISTRATION_WHITELIST_ONLY');
+      }
+      const initialStatus = whitelistEntry
+        ? 'ACTIVE'
+        : (policy?.registrationMode === 'ADMIN_APPROVAL' ? 'PENDING_APPROVAL' : 'ACTIVE');
+      user = await tx.user.create({
+        data: {
+          email,
+          contactEmail: email,
+          name: (profile.displayName || email.split('@')[0]).slice(0, 120),
+          microsoftId: profile.id,
+          role: whitelistEntry?.role || 'STUDENT',
+          status: initialStatus,
+          ...(policy ? { automationMode: policy.defaultAutomationMode } : {}),
+        },
+      });
+      if (whitelistEntry) {
+        await tx.accessWhitelist.update({ where: { id: whitelistEntry.id }, data: { claimedByUserId: user.id } });
+      }
+      createdPendingApproval = initialStatus === 'PENDING_APPROVAL';
+    } else {
+      if (user.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED');
+      if (user.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL');
     }
     // Sign-in also refreshes an already authorized mailbox connection.
     if (!linkedUserId) {
@@ -79,7 +115,7 @@ async function finishIdentity(profile: MicrosoftProfile, tokens: MicrosoftTokens
       create: { userId: user.id, provider: 'OUTLOOK', status: 'CONNECTED', encryptedSecret: secret },
       update: { status: 'CONNECTED', encryptedSecret: secret, failures: 0, lastError: null,
         lockedUntil: null, leaseToken: null, nextSyncAt: new Date() } });
-    return user;
+    return { user, createdPendingApproval };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15_000 });
 }
 
@@ -111,8 +147,35 @@ outlookRouter.get('/auth/microsoft/callback', async (req, res) => {
     const { verifier } = decrypt<{ verifier: string }>(attempt.encryptedSecret, `OAUTH:${stateHash}`);
     const tokens = await requestTokens({ grant_type: 'authorization_code', code, redirect_uri: config.microsoft.redirectUri, code_verifier: verifier });
     const profile = await graphGet<MicrosoftProfile>('https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,userType', tokens.accessToken);
-    const user = await finishIdentity(profile, tokens, attempt.userId, claim);
-    await issueSession(user.id, res);
+    const { user, createdPendingApproval } = await finishIdentity(profile, tokens, attempt.userId, claim);
+    if (createdPendingApproval || user.status === 'PENDING_APPROVAL') {
+      if (createdPendingApproval && typeof prisma.user?.findMany === 'function') {
+        const admins = await prisma.user.findMany({ where: { role: 'ADMIN', status: 'ACTIVE' }, select: { id: true } });
+        await Promise.all(admins.map(admin => dispatchNotification({
+          userId: admin.id,
+          category: 'SECURITY',
+          titleVi: 'Có tài khoản Microsoft mới chờ duyệt',
+          titleEn: 'New Microsoft account awaiting approval',
+          bodyVi: `${user.name} (${user.email}) vừa đăng nhập Microsoft SSO và đang chờ bạn duyệt.`,
+          bodyEn: `${user.name} (${user.email}) signed in via Microsoft SSO and awaits your approval.`,
+          actionUrl: '#admin',
+          channels: ['IN_APP', 'BROWSER', 'EMAIL'],
+          force: true,
+        }).catch(() => undefined)));
+      }
+      throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL');
+    }
+    if (user.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED');
+    await issueSession(user.id, res, 'MICROSOFT');
+    await recordAuditLog({
+      actorId: user.id,
+      actorRole: user.role ?? 'STUDENT',
+      action: 'USER_LOGIN',
+      targetType: 'USER',
+      targetId: user.id,
+      ipAddress: requestIp(req),
+      metadata: { method: 'MICROSOFT' },
+    });
     res.redirect(`${config.webOrigin}/?outlook=connected`);
   } catch (error) {
     // Never reflect upstream OAuth error_description or secrets into a URL/log.

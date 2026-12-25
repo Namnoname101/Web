@@ -78,6 +78,10 @@ describe('Chat Service (Direct 1-1)', () => {
     });
 
     it('returns existing conversation if found (sorted IDs)', async () => {
+      db.user.findMany.mockResolvedValue([
+        { id: 'user-1', status: 'ACTIVE', isDemo: false },
+        { id: 'user-2', status: 'ACTIVE', isDemo: false },
+      ]);
       const mockConv = {
         id: 'conv-1',
         user1Id: 'user-1',
@@ -102,6 +106,10 @@ describe('Chat Service (Direct 1-1)', () => {
     });
 
     it('creates new conversation if not exists', async () => {
+      db.user.findMany.mockResolvedValue([
+        { id: 'user-1', status: 'ACTIVE', isDemo: false },
+        { id: 'user-2', status: 'ACTIVE', isDemo: false },
+      ]);
       db.directConversation.findUnique.mockResolvedValue(null);
       const createdConv = {
         id: 'conv-new',

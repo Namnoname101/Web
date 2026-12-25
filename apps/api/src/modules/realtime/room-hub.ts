@@ -62,6 +62,41 @@ export class RoomHub {
     }
   }
 
+  /** Kiểm tra người dùng có đang mở kết nối WebSocket nào hay không. */
+  hasUserSocket(userId: string): boolean {
+    const sockets = this.userSockets.get(userId);
+    if (!sockets) return false;
+    for (const ws of sockets) {
+      if (ws.readyState === 1) return true;
+    }
+    return false;
+  }
+
+  /** Ngắt ngay toàn bộ kết nối WebSocket của một người dùng (ví dụ khi Admin khóa tài khoản). */
+  disconnectUserSockets(userId: string, event = 'account:suspended', payload: Record<string, unknown> = {}): void {
+    const sockets = this.userSockets.get(userId);
+    if (!sockets) return;
+    const data = JSON.stringify({ event, payload });
+    for (const ws of Array.from(sockets)) {
+      try {
+        if (ws.readyState === 1) ws.send(data);
+        const closable = ws as unknown as { close?: (code?: number, reason?: string) => void };
+        if (typeof closable.close === 'function') {
+          closable.close(4003, 'Account suspended');
+        }
+      } catch {
+        // Ignore stale socket failure
+      }
+    }
+    this.userSockets.delete(userId);
+    for (const [roomId, room] of this.rooms.entries()) {
+      if (room.delete(userId)) {
+        this.broadcastRoom(roomId, 'room:peer_left', { userId });
+        if (room.size === 0) this.rooms.delete(roomId);
+      }
+    }
+  }
+
   /**
    * Gửi sự kiện trực tiếp tới tất cả socket đang mở của 1 user.
    */

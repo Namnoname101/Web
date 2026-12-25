@@ -7,7 +7,10 @@ export class ApiError extends Error {
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof ZodError) {
-    res.status(400).json({ error: { code: 'VALIDATION_ERROR', details: error.issues.map(i => ({ path: i.path.join('.'), message: i.message })) } });
+    const details = error.issues.map(i => ({ path: i.path.join('.'), message: i.message }));
+    const first = details[0];
+    const message = first?.path ? `${first.path}: ${first.message}` : (first?.message || 'VALIDATION_ERROR');
+    res.status(400).json({ error: { code: 'VALIDATION_ERROR', message, details } });
   } else if (error instanceof ApiError) {
     res.status(error.status).json({ error: { code: error.code, message: error.message } });
   } else if (error?.code === 'P2002') {

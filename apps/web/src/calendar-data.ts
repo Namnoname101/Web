@@ -14,8 +14,11 @@ export const isPersonalEvent = (event: CalendarEvent) => event.source === 'MANUA
 export function buildCalendarItems(data: Pick<Bootstrap, 'events' | 'blocks' | 'tasks'>): CalendarItem[] {
   const scheduled: CalendarItem[] = agendaItems(data.events, data.blocks, data.tasks).map(item => ({
     ...item,
-    calendarKind: item.block ? 'study' : item.event?.source === 'SCHOOL_PORTAL' ? 'ued'
-      : item.event && isPersonalEvent(item.event) ? 'personal' : 'legacy',
+    calendarKind: item.block
+      ? 'study'
+      : (item.event?.source === 'SCHOOL_PORTAL' || item.event?.eventType === 'CLASS')
+        ? 'ued'
+        : item.event && isPersonalEvent(item.event) ? 'personal' : 'legacy',
   }));
   // Weekly blocks may reference older tasks outside the loaded history page.
   // Canonical task data wins over a nested snapshot; never guess identity by title.
@@ -41,9 +44,9 @@ export function groupCalendarDay(items: CalendarItem[], day: string, timezone: s
 }
 
 export const GRID_START_HOUR = 6;
-export const GRID_END_HOUR = 22;
-export const TOTAL_GRID_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60; // 960 minutes
-export const CALENDAR_HOURS = Array.from({ length: GRID_END_HOUR - GRID_START_HOUR + 1 }, (_, i) => i + GRID_START_HOUR);
+export const GRID_END_HOUR = 24;
+export const TOTAL_GRID_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60; // 1080 minutes
+export const CALENDAR_HOURS = Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => i + GRID_START_HOUR);
 
 export const UED_PERIOD_RANGES: Record<string, string> = {
   '07:00': 'Tiết 1',

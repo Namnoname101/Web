@@ -13,6 +13,10 @@ import { outlookRouter } from './modules/integrations/outlook/outlook.router.js'
 import { uedRouter } from './modules/integrations/ued/ued.routes.js';
 import { studyRoomsRouter } from './modules/study-rooms/study-rooms.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
+import { localAuthRouter } from './modules/auth/local-auth.routes.js';
+import { googleAuthRouter } from './modules/auth/google-auth.routes.js';
+import { adminRouter } from './modules/admin/admin.routes.js';
+import { assistantRouter } from './modules/assistant/secretary.routes.js';
 
 import cookieParser from 'cookie-parser';
 
@@ -92,6 +96,8 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'https:'],
         mediaSrc: ["'self'", 'blob:'],
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
         connectSrc: ["'self'", config.webOrigin, wsOrigin],
       },
     },
@@ -122,12 +128,18 @@ app.get('/api/v1/ready', (_req, res, next) => {
 app.use('/api/v1', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: 'draft-8', legacyHeaders: false }));
 app.use('/api/v1', protectMutations, attachSession);
-app.use('/api/v1', outlookRouter, uedRouter, studyRoomsRouter, chatRouter);
+app.use('/api/v1', outlookRouter, uedRouter, localAuthRouter, googleAuthRouter, studyRoomsRouter, chatRouter, adminRouter, assistantRouter);
 app.use('/api/v1', router);
 app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND' } }));
 const webDist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 if (existsSync(webDist)) {
-  app.use(express.static(webDist));
+  app.use(express.static(webDist, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('sw.js')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  }));
   app.get('/{*path}', (_req, res) => res.sendFile(`${webDist}/index.html`));
 }
 app.use(errorHandler);

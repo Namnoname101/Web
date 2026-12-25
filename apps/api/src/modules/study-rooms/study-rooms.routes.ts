@@ -7,11 +7,14 @@ import {
   inviteStudentToRoom,
   getMyInvites,
   closeStudyRoom,
+  approveStudyRoom,
+  rejectStudyRoom,
   listActiveStudyRooms,
   getStudyRoomDetails,
 } from './study-rooms.service.js';
-import { ApiError } from '../../lib/errors.js';
-import { idSchema } from '../../lib/validation.js';
+import { idSchema, instant } from '../../lib/validation.js';
+import { requestIp } from '../../lib/audit.js';
+import { requireRole, requireUser } from '../auth/session.js';
 
 export const studyRoomsRouter = Router();
 
@@ -19,9 +22,13 @@ const createRoomSchema = z.object({
   title: z.string().min(1).max(120),
   description: z.string().max(255).optional(),
   passcode: z.string().max(32).optional(),
-  maxParticipants: z.number().int().min(2).max(8).default(6),
+  maxParticipants: z.number().int().min(2).max(16).default(6),
   focusMinutes: z.number().int().min(10).max(60).default(25),
   breakMinutes: z.number().int().min(1).max(30).default(5),
+  scheduledStartAt: instant.optional(),
+  scheduledEndAt: instant.optional(),
+  durationMinutes: z.number().int().min(15).max(480).optional(),
+  roomType: z.enum(['PUBLIC', 'PRIVATE', 'OFFICIAL']).optional(),
 }).strict();
 
 const joinRoomSchema = z.object({
@@ -33,19 +40,28 @@ const inviteSchema = z.object({
   targetStudentId: z.string().trim().min(3).max(64),
 }).strict();
 
-studyRoomsRouter.get('/study-rooms', async (_req, res) => {
-  res.json(await listActiveStudyRooms());
+const reasonSchema = z.object({
+  reason: z.string().trim().max(255).optional(),
+}).strict();
+
+// Require authentication across all study room routes so anonymous visitors cannot enumerate students or rooms.
+studyRoomsRouter.use('/study-rooms', requireUser);
+
+studyRoomsRouter.get('/study-rooms', async (req, res) => {
+  res.json(await listActiveStudyRooms({
+    id: req.user!.id,
+    role: req.user!.role,
+    isDemo: req.user!.isDemo,
+  }));
 });
 
 studyRoomsRouter.get('/study-rooms/invites/my', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
-  res.json(await getMyInvites(req.user.studentId));
+  res.json(await getMyInvites(req.user!.studentId));
 });
 
 let meteredCache: { expiresAt: number; servers: Array<{ urls: string | string[]; username?: string; credential?: string }> } | null = null;
 
-studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
+studyRoomsRouter.get('/study-rooms/rtc-config', async (_req, res) => {
   const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -106,42 +122,65 @@ studyRoomsRouter.get('/study-rooms/rtc-config', async (req, res) => {
 
 studyRoomsRouter.get('/study-rooms/:id', async (req, res) => {
   const roomId = idSchema.parse(req.params.id);
-  res.json(await getStudyRoomDetails(roomId, req.user?.id));
+  res.json(await getStudyRoomDetails(roomId, req.user!.id, {
+    role: req.user!.role,
+    isDemo: req.user!.isDemo,
+  }));
 });
 
 studyRoomsRouter.post('/study-rooms', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
   const input = createRoomSchema.parse(req.body);
-  const room = await createStudyRoom(req.user.id, input);
+  const room = await createStudyRoom(req.user!, input, requestIp(req));
   res.status(201).json(room);
 });
 
 studyRoomsRouter.post('/study-rooms/:id/join', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
   const roomId = idSchema.parse(req.params.id);
   const input = joinRoomSchema.parse(req.body);
-  const result = await joinStudyRoom(req.user.id, roomId, input.passcode, input.currentTask);
+  const result = await joinStudyRoom(
+    req.user!.id,
+    roomId,
+    input.passcode,
+    input.currentTask,
+    undefined,
+    { role: req.user!.role, isDemo: req.user!.isDemo },
+  );
   res.json(result);
 });
 
 studyRoomsRouter.post('/study-rooms/:id/leave', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
   const roomId = idSchema.parse(req.params.id);
-  await leaveStudyRoom(req.user.id, roomId);
+  await leaveStudyRoom(req.user!.id, roomId);
   res.json({ success: true });
 });
 
 studyRoomsRouter.post('/study-rooms/:id/invite', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
   const roomId = idSchema.parse(req.params.id);
   const input = inviteSchema.parse(req.body);
-  const invite = await inviteStudentToRoom(req.user.id, roomId, input.targetStudentId);
+  const invite = await inviteStudentToRoom(req.user!, roomId, input.targetStudentId);
   res.status(201).json(invite);
 });
 
-studyRoomsRouter.delete('/study-rooms/:id', async (req, res) => {
-  if (!req.user) throw new ApiError(401, 'AUTH_REQUIRED');
+studyRoomsRouter.post('/study-rooms/:id/approve', requireRole('ADMIN', 'LECTURER'), async (req, res) => {
   const roomId = idSchema.parse(req.params.id);
-  await closeStudyRoom(req.user.id, roomId);
+  res.json(await approveStudyRoom(req.user!, roomId));
+});
+
+studyRoomsRouter.post('/study-rooms/:id/reject', requireRole('ADMIN', 'LECTURER'), async (req, res) => {
+  const roomId = idSchema.parse(req.params.id);
+  const input = reasonSchema.parse(req.body ?? {});
+  res.json(await rejectStudyRoom(req.user!, roomId, input.reason || 'REJECTED_BY_MODERATOR'));
+});
+
+studyRoomsRouter.post('/study-rooms/:id/force-close', requireRole('ADMIN', 'LECTURER'), async (req, res) => {
+  const roomId = idSchema.parse(req.params.id);
+  const input = reasonSchema.parse(req.body ?? {});
+  await closeStudyRoom(req.user!, roomId, input.reason || 'FORCE_CLOSED_BY_MODERATOR');
+  res.json({ success: true });
+});
+
+studyRoomsRouter.delete('/study-rooms/:id', async (req, res) => {
+  const roomId = idSchema.parse(req.params.id);
+  await closeStudyRoom(req.user!, roomId, 'CLOSED_BY_HOST');
   res.json({ success: true });
 });

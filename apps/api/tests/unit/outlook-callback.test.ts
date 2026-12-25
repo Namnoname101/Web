@@ -2,11 +2,12 @@ import { createServer, type Server } from 'node:http';
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ prisma: {} as any, requestTokens: vi.fn(), graphGet: vi.fn(), issueSession: vi.fn() }));
+const fixture = vi.hoisted(() => ({ prisma: {} as any, requestTokens: vi.fn(), graphGet: vi.fn(), issueSession: vi.fn(), recordAuditLog: vi.fn() }));
 vi.mock('@personal-schedule/database', () => ({ getPrismaClient: () => fixture.prisma, Prisma: { TransactionIsolationLevel: { ReadCommitted: 'ReadCommitted' } } }));
 vi.mock('../../src/lib/crypto.js', () => ({ token: () => 'c'.repeat(43), hash: (value: string) => `hash:${value}`,
   encrypt: () => 'encrypted', decrypt: () => ({ verifier: 'verifier' }) }));
 vi.mock('../../src/lib/transaction.js', () => ({ lockUser: vi.fn() }));
+vi.mock('../../src/lib/audit.js', () => ({ recordAuditLog: fixture.recordAuditLog, requestIp: () => '127.0.0.1' }));
 vi.mock('../../src/modules/auth/session.js', () => ({ cookie: (req: any) => req.headers.cookie, cookieOptions: { path: '/' },
   issueSession: fixture.issueSession, requireUser: (_req: unknown, _res: unknown, next: () => void) => next() }));
 vi.mock('../../src/modules/integrations/outlook/oauth.js', () => ({
@@ -40,7 +41,7 @@ beforeEach(() => {
   fixture.graphGet.mockReset();
   currentUserId = 'student-1';
   attempt = { stateHash: `hash:${state}`, browserHash: `hash:${browser}`, userId: 'student-1', encryptedSecret: 'encrypted-verifier', expiresAt: new Date(Date.now() + 600_000) };
-  const user = { id: 'student-1', email: 'student@ued.udn.vn', microsoftId: 'graph-id', isDemo: false };
+  const user = { id: 'student-1', email: 'student@ued.udn.vn', microsoftId: 'graph-id', isDemo: false, role: 'STUDENT', status: 'ACTIVE' };
   fixture.prisma = {
     $queryRaw: vi.fn(),
     $transaction: vi.fn(async operation => operation(fixture.prisma)),
@@ -76,6 +77,8 @@ describe('Microsoft callback intent lifetime', () => {
     expect(fixture.prisma.user.update).toHaveBeenCalledWith({ where: { id: 'student-1' },
       data: { microsoftId: 'graph-id', email: 'student@ued.udn.vn' } });
     expect(fixture.issueSession).toHaveBeenCalledOnce();
+    expect(fixture.issueSession).toHaveBeenCalledWith('student-1', expect.anything(), 'MICROSOFT');
+    expect(fixture.recordAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'USER_LOGIN', actorId: 'student-1' }));
     expect(attempt).toBeNull();
     expect((await callback()).headers.get('location')).toContain('OAUTH_STATE_INVALID');
     expect(fixture.requestTokens).toHaveBeenCalledOnce();
@@ -111,6 +114,26 @@ describe('Microsoft callback intent lifetime', () => {
     expect((await callback()).headers.get('location')).toContain('OAUTH_SESSION_CHANGED');
     expect(fixture.requestTokens).not.toHaveBeenCalled();
     expect(fixture.prisma.integration.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects suspended users from bypassing suspension via Microsoft OAuth', async () => {
+    attempt.userId = null;
+    fixture.prisma.user.findUnique.mockResolvedValue({
+      id: 'student-1', email: 'student@ued.udn.vn', microsoftId: 'graph-id', isDemo: false, role: 'STUDENT', status: 'SUSPENDED',
+    });
+    const response = await callback();
+    expect(response.headers.get('location')).toContain('ACCOUNT_SUSPENDED');
+    expect(fixture.issueSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects pending-approval users from bypassing approval via Microsoft OAuth', async () => {
+    attempt.userId = null;
+    fixture.prisma.user.findUnique.mockResolvedValue({
+      id: 'student-1', email: 'student@ued.udn.vn', microsoftId: 'graph-id', isDemo: false, role: 'STUDENT', status: 'PENDING_APPROVAL',
+    });
+    const response = await callback();
+    expect(response.headers.get('location')).toContain('ACCOUNT_PENDING_APPROVAL');
+    expect(fixture.issueSession).not.toHaveBeenCalled();
   });
 
   it('rejects expired or previously claimed state before exchanging tokens', async () => {

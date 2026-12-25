@@ -4,8 +4,8 @@ const mocks = vi.hoisted(() => ({
   findIntegration: vi.fn(), currentIntegration: vi.fn(), createRecord: vi.fn(),
   findRecord: vi.fn(),
   read: vi.fn(), updateIntegration: vi.fn(), updateIntegrations: vi.fn(), upsertIntegration: vi.fn(),
-  findUser: vi.fn(), findUniqueUser: vi.fn(), upsertUser: vi.fn(), updateUser: vi.fn(),
-  findEvents: vi.fn(), findEvent: vi.fn(), createEvent: vi.fn(), findSuggestion: vi.fn(), findSuggestions: vi.fn(),
+  findUser: vi.fn(), findUniqueUser: vi.fn(), upsertUser: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(),
+  findEvents: vi.fn(), findEvent: vi.fn(), createEvent: vi.fn(), updateEvent: vi.fn(), findSuggestion: vi.fn(), findSuggestions: vi.fn(),
   findSuggestionForAccept: vi.fn(), updateSuggestion: vi.fn(),
   updateSuggestions: vi.fn(), createSuggestion: vi.fn(), createNotification: vi.fn(),
   upsertNotification: vi.fn(), decrypt: vi.fn(), encrypt: vi.fn(), bumpVersion: vi.fn(),
@@ -16,8 +16,8 @@ const txMocks = {
     updateMany: mocks.updateIntegrations, upsert: mocks.upsertIntegration,
   },
   academicRecord: { findFirst: mocks.findRecord, upsert: mocks.createRecord },
-  user: { findUniqueOrThrow: mocks.findUser, findUnique: mocks.findUniqueUser, upsert: mocks.upsertUser, update: mocks.updateUser },
-  event: { findMany: mocks.findEvents, findUnique: mocks.findEvent, create: mocks.createEvent },
+  user: { findUniqueOrThrow: mocks.findUser, findUnique: mocks.findUniqueUser, upsert: mocks.upsertUser, create: mocks.createUser, update: mocks.updateUser },
+  event: { findMany: mocks.findEvents, findUnique: mocks.findEvent, create: mocks.createEvent, update: mocks.updateEvent },
   suggestion: { findUnique: mocks.findSuggestion, findMany: mocks.findSuggestions, findFirst: mocks.findSuggestionForAccept,
     update: mocks.updateSuggestion, updateMany: mocks.updateSuggestions, create: mocks.createSuggestion },
   notification: { create: mocks.createNotification, upsert: mocks.upsertNotification },
@@ -323,6 +323,8 @@ describe('connectVerifiedUed default current semester reset', () => {
     vi.clearAllMocks();
     mocks.encrypt.mockReturnValue('encrypted-ued-secret');
     mocks.upsertUser.mockResolvedValue({ id: 'user1', studentId: '4170001' });
+    mocks.findUniqueUser.mockResolvedValue({ id: 'user1', studentId: '4170001', status: 'ACTIVE' });
+    mocks.createUser.mockResolvedValue({ id: 'user1', studentId: '4170001', status: 'ACTIVE' });
     mocks.currentIntegration.mockResolvedValue({
       cursor: {
         uedTermMode: 'SELECTED',
@@ -451,5 +453,38 @@ describe('UED exam schedule import and separate baseline', () => {
         payload: expect.objectContaining({ action: 'UPDATE', eventId: 'exam-ev-1' }),
       }),
     }));
+  });
+
+  it('auto-applies a verified UED CANCEL change when autoApplySchoolChanges is enabled', async () => {
+    const integration = {
+      id: 'integration1', userId: 'user1', provider: 'UED', status: 'CONNECTED',
+      encryptedSecret: 'old-secret', leaseToken: 'lease1',
+      cursor: { uedTermMode: 'CURRENT', uedTimetableBaselineTerms: ['2026:1'], uedExamBaselineTerms: ['2026:1'] },
+    };
+    mocks.findIntegration.mockResolvedValue(integration);
+    mocks.currentIntegration.mockResolvedValue(integration);
+    mocks.findUser.mockResolvedValue({
+      id: 'user1', studentId: 'TEST123', status: 'ACTIVE', scheduleVersion: 4,
+      notificationsEnabled: true, automationMode: 'SEMI_AUTO', autoApplySchoolChanges: true,
+    });
+    mocks.findEvents.mockResolvedValue([{
+      id: 'exam-ev-1', externalId: 'exam-ext-1', title: examSchedule.title,
+      startTime: new Date(examSchedule.startTime), endTime: new Date(examSchedule.endTime),
+      location: 'A6-402', eventType: 'CLASS', status: 'SCHEDULED', updatedAt: new Date('2026-12-10T00:00:00Z'),
+    }]);
+    mocks.updateEvent.mockResolvedValue({ id: 'exam-ev-1', status: 'CANCELLED' });
+    mocks.read.mockResolvedValue({
+      records: [{ ...examRecord, schedule: { ...examSchedule, cancelled: true } }],
+      storageState: { cookies: [], origins: [] },
+    });
+
+    const result = await syncUed('integration1');
+    expect(result).toEqual({ records: 1, imported: 0, proposals: 0 });
+    expect(mocks.updateEvent).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'exam-ev-1' },
+      data: expect.objectContaining({ status: 'CANCELLED' }),
+    }));
+    expect(mocks.createSuggestion).not.toHaveBeenCalled();
+    expect(mocks.bumpVersion).toHaveBeenCalled();
   });
 });

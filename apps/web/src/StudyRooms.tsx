@@ -16,7 +16,7 @@ import {
   RotateCcw,
   UserPlus,
   MessageSquare,
-  Sparkles,
+  Target,
   Edit2,
   Check,
   X,
@@ -24,6 +24,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { Spinner, type Translate } from './components';
+import { formatDate, toInstant } from './lib';
 import { realtimeClient } from './lib/ws-client';
 import { WebRtcMeshManager, type MediaErrorCode, type PeerConnectionStatus } from './lib/webrtc';
 import { playBellSound, ambientSound } from './lib/audio-effects';
@@ -40,11 +41,14 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
   const [rooms, setRooms] = useState<StudyRoomSummary[]>([]);
   const [invites, setInvites] = useState<StudyRoomInvite[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [activeRoomPasscode, setActiveRoomPasscode] = useState<string | undefined>(undefined);
+  const [activeRoomMeta, setActiveRoomMeta] = useState<{ title?: string; host?: { id: string; name: string; studentId?: string | null }; description?: string | null } | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [createModal, setCreateModal] = useState(false);
   const [passcodeModal, setPasscodeModal] = useState<{ roomId: string; title: string } | null>(null);
   const [passcodeAttempt, setPasscodeAttempt] = useState('');
   const [joinError, setJoinError] = useState('');
+  const [lobbyNotice, setLobbyNotice] = useState('');
 
   // Form tạo phòng
   const [title, setTitle] = useState('');
@@ -53,13 +57,17 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
   const [maxParticipants, setMaxParticipants] = useState(6);
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [breakMinutes, setBreakMinutes] = useState(5);
+  const [durationMinutes, setDurationMinutes] = useState(120);
+  const [scheduledStartAt, setScheduledStartAt] = useState('');
+  const [roomType, setRoomType] = useState<'PUBLIC' | 'PRIVATE' | 'OFFICIAL'>('PUBLIC');
+  const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
       const [roomsRes, invitesRes] = await Promise.all([
-        fetch('/api/v1/study-rooms'),
-        fetch('/api/v1/study-rooms/invites/my'),
+        fetch('/api/v1/study-rooms', { credentials: 'include' }),
+        fetch('/api/v1/study-rooms/invites/my', { credentials: 'include' }),
       ]);
 
       if (roomsRes.ok) {
@@ -87,9 +95,16 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
     if (!title.trim() || creating) return;
 
     setCreating(true);
+    setCreateError('');
     try {
+      const effectiveType = passcode.trim() ? 'PRIVATE' : roomType;
+      let startIso: string | undefined;
+      if (scheduledStartAt) {
+        startIso = toInstant(scheduledStartAt, user.timezone);
+      }
       const res = await fetch('/api/v1/study-rooms', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: title.trim(),
@@ -98,6 +113,9 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
           maxParticipants: Number(maxParticipants),
           focusMinutes: Number(focusMinutes),
           breakMinutes: Number(breakMinutes),
+          durationMinutes: Number(durationMinutes),
+          scheduledStartAt: startIso,
+          roomType: effectiveType,
         }),
       });
 
@@ -107,21 +125,43 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
         setTitle('');
         setDescription('');
         setPasscode('');
-        setActiveRoomId(created.id);
+        setScheduledStartAt('');
+        if (created.status === 'PENDING_APPROVAL') {
+          setLobbyNotice(t('Phòng đã gửi yêu cầu và đang chờ Giảng viên/Admin phê duyệt.', 'Room created and awaiting moderator approval.'));
+          await loadData();
+        } else if (created.status === 'SCHEDULED') {
+          setLobbyNotice(t('Đã đặt lịch phòng học thành công.', 'Study room scheduled successfully.'));
+          await loadData();
+        } else {
+          setLobbyNotice('');
+          setActiveRoomPasscode(passcode.trim() || undefined);
+          setActiveRoomMeta({
+            title: created.title,
+            description: created.description,
+            host: { id: user.id, name: user.name, studentId: user.studentId },
+          });
+          setActiveRoomId(created.id);
+        }
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setCreateError(err.error?.message || t('Không thể tạo phòng học theo chính sách hiện hành.', 'Could not create room under current policy.'));
       }
     } catch (err) {
       console.error('Lỗi tạo phòng', err);
+      setCreateError(t('Không thể kết nối máy chủ.', 'Could not reach server.'));
     } finally {
       setCreating(false);
     }
   };
 
-  const handleJoinClick = (room: StudyRoomSummary) => {
+  const handleJoinClick = (room: Pick<StudyRoomSummary, 'id' | 'title' | 'hasPasscode'> & { description?: string | null; host?: { id: string; name: string; studentId?: string | null } }) => {
     if (room.hasPasscode) {
       setPasscodeModal({ roomId: room.id, title: room.title });
       setPasscodeAttempt('');
       setJoinError('');
     } else {
+      setActiveRoomPasscode(undefined);
+      setActiveRoomMeta({ title: room.title, description: room.description, host: room.host });
       setActiveRoomId(room.id);
     }
   };
@@ -131,13 +171,18 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
     if (!passcodeModal) return;
 
     try {
+      const enteredPasscode = passcodeAttempt.trim();
       const res = await fetch(`/api/v1/study-rooms/${passcodeModal.roomId}/join`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: passcodeAttempt.trim() }),
+        body: JSON.stringify({ passcode: enteredPasscode }),
       });
 
       if (res.ok) {
+        const joined = await res.json().catch(() => ({}));
+        setActiveRoomPasscode(enteredPasscode);
+        setActiveRoomMeta(joined?.room ? { title: joined.room.title, description: joined.room.description, host: joined.room.host } : undefined);
         setActiveRoomId(passcodeModal.roomId);
         setPasscodeModal(null);
       } else {
@@ -153,11 +198,15 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
     return (
       <StudyRoomFocus
         roomId={activeRoomId}
+        initialPasscode={activeRoomPasscode}
+        initialMeta={activeRoomMeta}
         user={user}
         locale={locale}
         t={t}
         onLeave={() => {
           setActiveRoomId(null);
+          setActiveRoomPasscode(undefined);
+          setActiveRoomMeta(undefined);
           loadData();
         }}
       />
@@ -175,7 +224,7 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
           <h1>{t('Cùng học, cùng tập trung.', 'Study Together, Focus Deeply.')}</h1>
           <p>
             {t(
-              'Tạo phòng tự học nhóm online, bật đồng hồ Pomodoro đồng bộ và chia sẻ camera/mic P2P bảo mật để giữ nhịp học tập năng suất.',
+              'Tạo phòng tự học nhóm online, bật đồng hồ Pomodoro đồng bộ và chia sẻ camera và micro trực tiếp bảo mật để giữ nhịp học tập năng suất.',
               'Create virtual study rooms with synced Pomodoro timers and peer-to-peer video/audio to stay accountable.'
             )}
           </p>
@@ -191,6 +240,13 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
         </div>
       </section>
 
+      {lobbyNotice && (
+        <div className="panel" role="status" style={{ padding: '12px 16px', background: '#ecfdf5', borderColor: '#a7f3d0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ color: '#065f46', fontSize: 13 }}>{lobbyNotice}</span>
+          <button type="button" className="icon-button" aria-label={t('Đóng thông báo', 'Dismiss')} onClick={() => setLobbyNotice('')}><X size={16} /></button>
+        </div>
+      )}
+
       {/* Lời mời vào phòng (nếu có) */}
       {invites.length > 0 && (
         <section className="panel" style={{ padding: '16px 20px', background: '#eff6ff', borderColor: '#bfdbfe' }}>
@@ -205,8 +261,12 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
             </div>
             <button
               className="button button-primary"
-              style={{ fontSize: '12px', minHeight: '32px' }}
-              onClick={() => setActiveRoomId(invites[0].roomId)}
+              style={{ fontSize: '12px', minHeight: '36px' }}
+              onClick={() => handleJoinClick({
+                id: invites[0].roomId,
+                title: invites[0].room.title,
+                hasPasscode: Boolean(invites[0].room.hasPasscode),
+              })}
             >
               {t('Vào phòng ngay', 'Join Now')}
             </button>
@@ -267,9 +327,18 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
 
                   <div className="study-card-host">
                     <div className="study-card-host-avatar">
-                      {room.host.name.charAt(0).toUpperCase()}
+                      {(room.creator?.name || room.host.name).charAt(0).toUpperCase()}
                     </div>
-                    <span>{t('Chủ phòng:', 'Host:')} <strong>{room.host.name}</strong></span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <span>{t('Người tạo:', 'Creator:')} <strong>{room.creator?.name || room.host.name}</strong>{room.roomType === 'OFFICIAL' ? ` · ${t('Chính thức', 'Official')}` : ''}</span>
+                      {room.scheduledStartAt && (
+                        <small style={{ color: '#64748b', fontSize: 11 }}>
+                          {formatDate(room.scheduledStartAt, user.timezone, 'dd/MM HH:mm', locale)}
+                          {room.scheduledEndAt ? `–${formatDate(room.scheduledEndAt, user.timezone, 'HH:mm', locale)}` : ''}
+                          {room.status === 'PENDING_APPROVAL' ? ` · ${t('Chờ duyệt', 'Pending approval')}` : room.status === 'SCHEDULED' ? ` · ${t('Đã đặt lịch', 'Scheduled')}` : ''}
+                        </small>
+                      )}
+                    </div>
                   </div>
 
                   {room.participants.length > 0 && (
@@ -284,17 +353,31 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
                       {stateLabel} ({room.focusMinutes}p / {room.breakMinutes}p)
                     </span>
 
-                    <button
-                      className="button button-secondary"
-                      style={{ fontSize: '12px', minHeight: '32px' }}
-                      onClick={() => handleJoinClick(room)}
-                      disabled={room.participantCount >= room.maxParticipants}
-                    >
-                      <DoorOpen size={15} />
-                      {room.participantCount >= room.maxParticipants
-                        ? t('Phòng đầy', 'Room Full')
-                        : `${t('Vào phòng', 'Join')} (${room.participantCount}/${room.maxParticipants})`}
-                    </button>
+                    {(() => {
+                      const isStaff = user.role === 'ADMIN' || user.role === 'LECTURER';
+                      const isOwner = room.host.id === user.id || room.creator?.id === user.id;
+                      const isPending = room.status === 'PENDING_APPROVAL';
+                      const isTooEarly = room.status === 'SCHEDULED' && !isStaff && !isOwner
+                        && Boolean(room.scheduledStartAt) && Date.parse(room.scheduledStartAt!) - Date.now() > 10 * 60_000;
+                      const disabled = room.participantCount >= room.maxParticipants || isPending || isTooEarly;
+                      return (
+                        <button
+                          className="button button-secondary"
+                          style={{ fontSize: '12px', minHeight: '38px' }}
+                          onClick={() => handleJoinClick(room)}
+                          disabled={disabled}
+                        >
+                          <DoorOpen size={15} />
+                          {isPending
+                            ? t('Chờ phê duyệt', 'Pending approval')
+                            : isTooEarly
+                              ? t('Chưa tới giờ mở', 'Opens soon')
+                              : room.participantCount >= room.maxParticipants
+                                ? t('Phòng đầy', 'Room Full')
+                                : `${t('Vào phòng', 'Join')} (${room.participantCount}/${room.maxParticipants})`}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -306,15 +389,16 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
       {/* Modal Tạo phòng mới */}
       {createModal && (
         <div className="modal-backdrop" onClick={() => setCreateModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="create-room-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-heading">
               <div>
-                <h2>{t('Tạo phòng học chung', 'Create Study Room')}</h2>
+                <h2 id="create-room-title">{t('Tạo phòng học chung', 'Create Study Room')}</h2>
                 <p>{t('Đặt thông số Pomodoro và giới hạn thành viên tham gia.', 'Configure Pomodoro and room capacity.')}</p>
               </div>
-              <button className="icon-button" onClick={() => setCreateModal(false)}><X size={18} /></button>
+              <button type="button" className="icon-button" aria-label={t('Đóng', 'Close')} onClick={() => setCreateModal(false)}><X size={18} /></button>
             </div>
             <form className="form-stack" onSubmit={handleCreateRoom}>
+              {createError && <div className="error-notice" role="alert">{createError}</div>}
               <label className="field">
                 <span>{t('Tên phòng học *', 'Room Title *')}</span>
                 <input
@@ -371,6 +455,35 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
                 </label>
 
                 <label className="field">
+                  <span>{t('Giờ bắt đầu (để trống = mở ngay)', 'Start Time (empty = start now)')}</span>
+                  <input
+                    type="datetime-local"
+                    value={scheduledStartAt}
+                    onChange={(e) => setScheduledStartAt(e.target.value)}
+                  />
+                </label>
+
+                <label className="field">
+                  <span>{t('Thời lượng phòng (phút)', 'Room Duration (mins)')}</span>
+                  <select value={durationMinutes} onChange={(e) => setDurationMinutes(Number(e.target.value))}>
+                    <option value={60}>60 {t('phút', 'mins')}</option>
+                    <option value={90}>90 {t('phút', 'mins')}</option>
+                    <option value={120}>120 {t('phút (Mặc định)', 'mins (Default)')}</option>
+                    <option value={180}>180 {t('phút (Tối đa SV)', 'mins (Student Max)')}</option>
+                  </select>
+                </label>
+
+                {(user.role === 'ADMIN' || user.role === 'LECTURER') && (
+                  <label className="field">
+                    <span>{t('Loại phòng', 'Room Type')}</span>
+                    <select value={roomType} onChange={(e) => setRoomType(e.target.value as 'PUBLIC' | 'PRIVATE' | 'OFFICIAL')}>
+                      <option value="PUBLIC">{t('Công khai', 'Public')}</option>
+                      <option value="OFFICIAL">{t('Chính thức (Giảng viên/Admin)', 'Official Class Room')}</option>
+                    </select>
+                  </label>
+                )}
+
+                <label className="field">
                   <span>{t('Mã PIN / Mật khẩu vào phòng (tùy chọn)', 'Passcode / PIN (Optional)')}</span>
                   <input
                     type="text"
@@ -398,13 +511,13 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
       {/* Modal Nhập Passcode khi vào phòng có khóa */}
       {passcodeModal && (
         <div className="modal-backdrop" onClick={() => setPasscodeModal(null)}>
-          <div className="modal" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="passcode-room-title" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-heading">
               <div>
-                <h2>{t('Nhập mật khẩu phòng', 'Enter Room Passcode')}</h2>
+                <h2 id="passcode-room-title">{t('Nhập mật khẩu phòng', 'Enter Room Passcode')}</h2>
                 <p>"{passcodeModal.title}" {t('yêu cầu mã bảo vệ.', 'is passcode protected.')}</p>
               </div>
-              <button className="icon-button" onClick={() => setPasscodeModal(null)}><X size={18} /></button>
+              <button type="button" className="icon-button" aria-label={t('Đóng', 'Close')} onClick={() => setPasscodeModal(null)}><X size={18} /></button>
             </div>
             <form className="form-stack" onSubmit={submitPasscodeJoin}>
               {joinError && <div className="error-notice">{joinError}</div>}
@@ -439,6 +552,8 @@ export function StudyRoomsPage({ user, locale, t }: StudyRoomsPageProps) {
  */
 interface StudyRoomFocusProps {
   roomId: string;
+  initialPasscode?: string;
+  initialMeta?: { title?: string; host?: { id: string; name: string; studentId?: string | null }; description?: string | null };
   user: User;
   locale: Locale;
   t: Translate;
@@ -488,7 +603,7 @@ function formatMediaError(code: MediaErrorCode, device: 'camera' | 'mic', t: Tra
   }
 }
 
-function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
+function StudyRoomFocus({ roomId, initialPasscode, initialMeta, user, t, onLeave }: StudyRoomFocusProps) {
   const [room, setRoom] = useState<StudyRoomSummary | null>(null);
   const [peers, setPeers] = useState<Map<string, PeerState>>(new Map());
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -518,11 +633,16 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
   const isCamOnRef = useRef(false);
   const isMicOnRef = useRef(false);
   const currentTaskRef = useRef(currentTask);
+  const passcodeRef = useRef(initialPasscode);
   const hasLeftRef = useRef(false);
 
   useEffect(() => {
     currentTaskRef.current = currentTask;
   }, [currentTask]);
+
+  useEffect(() => {
+    passcodeRef.current = initialPasscode;
+  }, [initialPasscode]);
 
   // Khởi tạo phòng và WebRTC
   useEffect(() => {
@@ -595,10 +715,22 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       if (payload?.isReconnect && !hasLeftRef.current) {
         realtimeClient.send('room:join', {
           roomId,
+          ...(passcodeRef.current ? { passcode: passcodeRef.current } : {}),
           currentTask: currentTaskRef.current,
           isCamOn: isCamOnRef.current,
           isMicOn: isMicOnRef.current,
         });
+      }
+    });
+
+    const unsubHostChanged = realtimeClient.on('room:host_changed', (payload: { roomId?: string; hostId?: string; host?: { id: string; name: string; studentId?: string | null } }) => {
+      if (!payload?.roomId || payload.roomId === roomId) {
+        setRoom((prev) => prev ? {
+          ...prev,
+          host: payload.host
+            ? { id: payload.host.id, name: payload.host.name, studentId: payload.host.studentId ?? null }
+            : { id: payload.hostId || prev.host.id, name: prev.host.name, studentId: null },
+        } : prev);
       }
     });
 
@@ -686,6 +818,15 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       setMessages((prev) => [...prev, msg]);
     });
 
+    const unsubRoomClosed = realtimeClient.on('room:closed', (payload: { roomId?: string }) => {
+      if (!payload?.roomId || payload.roomId === roomId) {
+        hasLeftRef.current = true;
+        webrtc.destroy();
+        ambientSound.stop();
+        onLeave();
+      }
+    });
+
     // Khởi tạo chế độ nghe-nhìn mặc định tắt cam/mic (sẽ xin quyền khi người dùng bấm bật)
     void webrtc.initLocalStream(false, false);
 
@@ -694,7 +835,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 2000);
-        const res = await fetch('/api/v1/study-rooms/rtc-config', { signal: controller.signal });
+        const res = await fetch('/api/v1/study-rooms/rtc-config', { credentials: 'include', signal: controller.signal });
         clearTimeout(timeout);
         if (!cancelled && res.ok) {
           const cfg = await res.json();
@@ -709,6 +850,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       if (cancelled || hasLeftRef.current) return;
       realtimeClient.send('room:join', {
         roomId,
+        ...(passcodeRef.current ? { passcode: passcodeRef.current } : {}),
         currentTask: currentTaskRef.current,
         isCamOn: false,
         isMicOn: false,
@@ -723,6 +865,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
         hasLeftRef.current = true;
         realtimeClient.send('room:leave', { roomId });
       }
+      unsubHostChanged();
       unsubLocalStream();
       unsubLocalMediaState();
       unsubRemoteStream();
@@ -738,6 +881,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
       unsubTaskUpdated();
       unsubPomoSync();
       unsubChatReceived();
+      unsubRoomClosed();
       webrtc.destroy();
       webrtcRef.current = null;
       ambientSound.stop();
@@ -934,8 +1078,9 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     if (!inviteStudentId.trim()) return;
 
     try {
-      const res = await fetch(`/api/v1/study-rooms/${roomId}/invites`, {
+      const res = await fetch(`/api/v1/study-rooms/${roomId}/invite`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetStudentId: inviteStudentId.trim() }),
       });
@@ -956,7 +1101,8 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
     }
   };
 
-  const isHost = room?.host.id === user.id;
+  const effectiveHost = room?.host || initialMeta?.host;
+  const isHost = Boolean(effectiveHost?.id && effectiveHost.id === user.id);
   const minutes = Math.floor(timeLeftSeconds / 60);
   const seconds = timeLeftSeconds % 60;
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
@@ -971,11 +1117,13 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
         <div className="focus-header-info">
           <h2>
             <Users size={18} style={{ color: '#38bdf8' }} />
-            {room?.title || t('Phòng học trực tuyến', 'Study Room')}
+            {room?.title || initialMeta?.title || t('Phòng học trực tuyến', 'Study Room')}
           </h2>
           <p>
-            {isHost ? t('Bạn là Chủ phòng (Host)', 'You are the Host') : `${t('Chủ phòng:', 'Host:')} ${room?.host.name}`}
-            {room?.description && ` · ${room.description}`}
+            {isHost
+              ? t('Bạn là Chủ phòng (Host)', 'You are the Host')
+              : `${t('Chủ phòng:', 'Host:')} ${effectiveHost?.name || t('Đang tải…', 'Loading…')}`}
+            {(room?.description || initialMeta?.description) && ` · ${room?.description || initialMeta?.description}`}
           </p>
         </div>
 
@@ -1032,14 +1180,16 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
         {/* Actions bên phải */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            className="button button-quiet"
-            style={{ fontSize: '12px', minHeight: '34px', background: 'rgba(255,255,255,0.08)', color: '#f8fafc', borderColor: 'transparent' }}
-            onClick={() => setInviteModalOpen(true)}
-          >
-            <UserPlus size={15} />
-            {t('Mời bạn theo MSSV', 'Invite Student')}
-          </button>
+          {(isHost || user.role === 'ADMIN' || user.role === 'LECTURER') && (
+            <button
+              className="button button-quiet"
+              style={{ fontSize: '12px', minHeight: '34px', background: 'rgba(255,255,255,0.08)', color: '#f8fafc', borderColor: 'transparent' }}
+              onClick={() => setInviteModalOpen(true)}
+            >
+              <UserPlus size={15} />
+              {t('Mời bạn theo MSSV', 'Invite Student')}
+            </button>
+          )}
           <button
             className="dock-btn danger"
             onClick={handleLeaveRoom}
@@ -1260,7 +1410,7 @@ function StudyRoomFocus({ roomId, user, t, onLeave }: StudyRoomFocusProps) {
 
         {/* Current task preview in dock */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#94a3b8', fontSize: '12px' }}>
-          <Sparkles size={15} style={{ color: '#38bdf8' }} />
+          <Target size={15} style={{ color: '#38bdf8' }} aria-hidden="true" />
           <span>{t('Mục tiêu hiện tại:', 'Target:')} <strong style={{ color: '#f8fafc' }}>{currentTask}</strong></span>
         </div>
 
@@ -1477,7 +1627,7 @@ function PeerVideoCard({
           </div>
           {peer.connectionState === 'failed' ? (
             <div className="peer-status-pill failed">
-              <span>{t('Kết nối P2P bị chặn mạng', 'P2P connection blocked')}</span>
+              <span>{t('Kết nối video đang bị chặn bởi mạng', 'Video connection blocked by network')}</span>
               <button type="button" className="peer-reconnect-btn" onClick={onReconnect}>
                 {t('Thử lại', 'Retry')}
               </button>

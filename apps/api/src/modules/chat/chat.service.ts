@@ -31,9 +31,14 @@ export async function searchStudents(query: string, currentUserId: string): Prom
   const q = (query || '').trim();
   if (q.length < 2) return [];
 
+  const currentUser = await db().user.findUnique({ where: { id: currentUserId }, select: { id: true, isDemo: true } });
+  const isDemo = currentUser?.isDemo ?? false;
+
   const students = await db().user.findMany({
     where: {
       id: { not: currentUserId },
+      status: 'ACTIVE',
+      isDemo,
       OR: [
         { name: { contains: q, mode: 'insensitive' } },
         { studentId: { contains: q, mode: 'insensitive' } },
@@ -59,6 +64,19 @@ export async function searchStudents(query: string, currentUserId: string): Prom
 export async function getOrCreateConversation(user1Id: string, user2Id: string) {
   if (user1Id === user2Id) {
     throw new ApiError(400, 'CANNOT_CHAT_WITH_SELF', 'Không thể tạo cuộc trò chuyện với chính bản thân');
+  }
+
+  const participants = await db().user.findMany({
+    where: { id: { in: [user1Id, user2Id] } },
+    select: { id: true, status: true, isDemo: true },
+  });
+  const actor = participants.find(u => u.id === user1Id);
+  const target = participants.find(u => u.id === user2Id);
+  if (!actor || !target || actor.status !== 'ACTIVE' || target.status !== 'ACTIVE') {
+    throw new ApiError(404, 'USER_NOT_AVAILABLE', 'Người dùng không tồn tại hoặc đang bị tạm khóa.');
+  }
+  if (actor.isDemo !== target.isDemo) {
+    throw new ApiError(403, 'FORBIDDEN', 'Không thể nhắn tin giữa tài khoản demo và tài khoản thật.');
   }
 
   const [u1, u2] = [user1Id, user2Id].sort();

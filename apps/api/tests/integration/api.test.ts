@@ -44,6 +44,8 @@ describe.skipIf(!enabled)('API with real PostgreSQL', () => {
     expect(JSON.stringify(state.integrations)).not.toContain('uedTimetableBaselineTerms');
   });
   it('validates tasks and isolates students',async()=>{
+    // Switch userA to SEMI_AUTO + manual conflict handling so legacy proposal-only assertions below stay deterministic
+    await getPrismaClient().user.update({ where: { id: userAId }, data: { automationMode: 'SEMI_AUTO', autoRescheduleOnConflict: false } });
     expect((await request('/tasks','POST',{title:''})).status).toBe(400);
     const r=await request('/tasks','POST',{title:'Integration test work',durationMinutes:60,deadline:to.toISOString(),priority:'HIGH'});
     expect(r.status).toBe(201); taskId=(await r.json()).id;
@@ -73,6 +75,7 @@ describe.skipIf(!enabled)('API with real PostgreSQL', () => {
     expect((await request(`/suggestions/${p.id}/accept`,'POST',{})).status).toBe(409);
   });
   it('plans an unscheduled in-progress task and preserves its status when accepted',async()=>{
+    await getPrismaClient().user.update({ where: { id: userBId }, data: { automationMode: 'SEMI_AUTO' } });
     const created=await request('/tasks','POST',{title:'Continue in-progress work',durationMinutes:30,deadline:to.toISOString(),priority:'HIGH'},cookieB);
     expect(created.status).toBe(201);
     const activeTask=await created.json();
@@ -159,7 +162,7 @@ describe.skipIf(!enabled)('API with real PostgreSQL', () => {
     const inserted=await createDeadlineReminders();
     expect(inserted).toBeGreaterThanOrEqual(501);
     const tasks=await prisma.task.findMany({where:{userId:userAId,title:{startsWith:marker}},select:{id:true}});
-    const keys=tasks.map(task=>`deadline:${task.id}:${deadline.toISOString()}`);
+    const keys=tasks.map(task=>`deadline:${task.id}:24h:${deadline.toISOString()}`);
     expect(await prisma.notification.count({where:{userId:userAId,dedupeKey:{in:keys}}})).toBe(501);
     expect(await createDeadlineReminders()).toBe(0);
     const state=await (await request('/bootstrap')).json();
@@ -299,6 +302,53 @@ describe.skipIf(!enabled)('API with real PostgreSQL', () => {
       await prisma.task.deleteMany({where:{id:{in:[task.id,another.id]},userId:userBId}});
     }
   });
+  it('supports FULL_AUTO task scheduling, undo, ICS import, RBAC, local auth, study-room governance and notification test', async () => {
+    const prisma = getPrismaClient();
+    await prisma.user.update({ where: { id: userBId }, data: { automationMode: 'FULL_AUTO' } });
+    // Unauthenticated access to study rooms must now fail with 401
+    expect((await request('/study-rooms', 'GET', undefined, '')).status).toBe(401);
+    // Student cannot access admin routes (403)
+    expect((await request('/admin/users', 'GET', undefined, cookieB)).status).toBe(403);
+    expect((await request('/admin/overview', 'GET', undefined, cookieB)).status).toBe(403);
+
+    // FULL_AUTO task creation automatically schedules blocks and stores an Undo run
+    const autoTaskRes = await request('/tasks', 'POST', {
+      title: 'Full Auto CSP Task',
+      durationMinutes: 60,
+      deadline: to.toISOString(),
+      priority: 'HIGH',
+    }, cookieB);
+    expect(autoTaskRes.status).toBe(201);
+    const autoTaskBody = await autoTaskRes.json();
+    expect(autoTaskBody.isScheduled).toBe(true);
+    expect(autoTaskBody.automationRun?.blocksCreated).toBeGreaterThanOrEqual(1);
+    const undoRes = await request(`/automation/runs/${autoTaskBody.automationRun.id}/undo`, 'POST', {}, cookieB);
+    expect(undoRes.status).toBe(200);
+    expect((await undoRes.json()).run.status).toBe('UNDONE');
+
+    // Fallback timetable import (ICS)
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:int-ics-1',
+      'SUMMARY:Imported Class',
+      'DTSTART:20261228T020000Z',
+      'DTEND:20261228T033000Z',
+      'LOCATION:A5.203',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const importRes = await request('/events/import-timetable', 'POST', { format: 'ics', content: ics }, cookieB);
+    expect(importRes.status).toBe(201);
+    expect((await importRes.json()).imported).toBe(1);
+
+    // Notification test dispatches and records NotificationDelivery rows
+    const testNotifRes = await request('/notifications/test', 'POST', {}, cookieB);
+    expect(testNotifRes.status).toBe(201);
+    expect((await testNotifRes.json()).deliveries.length).toBeGreaterThanOrEqual(1);
+  });
+
   it('logs out and revokes the server-side session',async()=>{
     expect((await request('/auth/logout','POST',{})).status).toBe(200);
     expect((await request('/auth/me')).status).toBe(401);

@@ -97,10 +97,33 @@ describe('Calendar time grid layout & period badges', () => {
     expect(layout[0].startTimeFormatted).toBe('07:00');
     expect(layout[0].endTimeFormatted).toBe('08:40');
     expect(layout[0].periodBadge).toBe('Tiết 1–2');
-    // 07:00 is 60 mins from 06:00 -> 60 / 960 * 100 = 6.25%
-    expect(layout[0].topPercent).toBeCloseTo(6.25, 1);
-    // 100 mins duration -> 100 / 960 * 100 = 10.416%
-    expect(layout[0].heightPercent).toBeCloseTo(10.42, 1);
+    // 07:00 is 60 mins from 06:00 -> 60 / 1080 * 100 = 5.56%
+    expect(layout[0].topPercent).toBeCloseTo(5.56, 1);
+    // 100 mins duration -> 100 / 1080 * 100 = 9.26%
+    expect(layout[0].heightPercent).toBeCloseTo(9.26, 1);
+  });
+
+  it('lays out late-evening events (22:45-00:00) inside the main daily time grid', () => {
+    // 22:45 to 00:00 Asia/Ho_Chi_Minh = 15:45Z to 17:00Z
+    const noel: CalendarEvent = {
+      id: 'noel-1',
+      title: 'Đi chơi Noel',
+      startTime: '2026-12-25T15:45:00Z',
+      endTime: '2026-12-25T17:00:00Z',
+      location: null,
+      source: 'MANUAL',
+      eventType: 'PERSONAL',
+      status: 'SCHEDULED',
+    };
+    const items = buildCalendarItems({ events: [noel], tasks: [], blocks: [] });
+    const layout = layoutTimedItemsForDay(items, '2026-12-25', timezone);
+    expect(layout).toHaveLength(1);
+    expect(layout[0].startTimeFormatted).toBe('22:45');
+    expect(layout[0].endTimeFormatted).toBe('00:00');
+    // 22:45 is 1005 mins from 06:00 -> 1005 / 1080 * 100 = 93.06%
+    expect(layout[0].topPercent).toBeCloseTo(93.06, 1);
+    // 75 mins duration -> 75 / 1080 * 100 = 6.94%
+    expect(layout[0].heightPercent).toBeCloseTo(6.94, 1);
   });
 
   it('allocates side-by-side columns when timed items overlap', () => {

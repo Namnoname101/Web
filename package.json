@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "db:local": "node scripts/local-db.mjs",
+    "admin:seed": "node scripts/run-with-project-env.mjs admin:seed:inner",
+    "admin:seed:inner": "node scripts/seed-admin.mjs",
     "db:deploy": "node scripts/run-with-project-env.mjs db:deploy:inner",
     "db:deploy:inner": "npm run db:deploy --workspace @personal-schedule/database",
     "start": "node scripts/run-with-project-env.mjs start:inner",

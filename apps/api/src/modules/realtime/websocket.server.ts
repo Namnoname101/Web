@@ -61,6 +61,12 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
         return;
       }
 
+      if (session.user.status && session.user.status !== 'ACTIVE') {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req, session.user);
       });
@@ -96,7 +102,14 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
                 isMicOn: typeof isMicOn === 'boolean' ? isMicOn : false,
               };
               // Ensure participation in DB
-              const result = await joinStudyRoom(user.id, roomId, passcode, currentTask, initialMedia);
+              const result = await joinStudyRoom(
+                user.id,
+                roomId,
+                passcode,
+                currentTask,
+                initialMedia,
+                { role: user.role, isDemo: user.isDemo },
+              );
               currentRoomId = roomId;
 
               const peer: Peer = {
@@ -181,11 +194,12 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
             if (roomId && trimmed) {
               const isMember = await getPrismaClient().studyRoomParticipant.findUnique({
                 where: { roomId_userId: { roomId, userId: user.id } },
+                include: { room: { select: { isClosed: true, status: true } } },
               });
-              if (!isMember) {
+              if (!isMember || isMember.room.isClosed || isMember.room.status === 'CLOSED' || isMember.room.status === 'REJECTED') {
                 ws.send(JSON.stringify({
                   event: 'room:error',
-                  payload: { message: 'Bạn chưa tham gia phòng học này.' },
+                  payload: { message: 'Bạn chưa tham gia phòng học này hoặc phòng đã đóng.' },
                 }));
                 break;
               }
@@ -215,10 +229,10 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
             if (!roomId) break;
 
             const room = await getPrismaClient().studyRoom.findUnique({ where: { id: roomId } });
-            if (!room || room.hostId !== user.id) {
+            if (!room || room.isClosed || room.status === 'CLOSED' || room.status === 'REJECTED' || room.hostId !== user.id) {
               ws.send(JSON.stringify({
                 event: 'room:error',
-                payload: { message: 'Chỉ Host mới có quyền điều khiển Pomodoro' },
+                payload: { message: 'Phòng đã đóng hoặc chỉ Host mới có quyền điều khiển Pomodoro.' },
               }));
               break;
             }
@@ -257,24 +271,31 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
           case 'chat:direct_send': {
             const { conversationId, content } = payload;
             if (conversationId && content) {
-              const msg = await sendDirectMessage(user.id, conversationId, content);
+              try {
+                const msg = await sendDirectMessage(user.id, conversationId, content);
 
-              const conv = await getPrismaClient().directConversation.findUnique({
-                where: { id: conversationId },
-              });
-
-              if (conv) {
-                const targetUserId = conv.user1Id === user.id ? conv.user2Id : conv.user1Id;
-                globalRoomHub.sendToUser(targetUserId, 'chat:direct_received', {
-                  conversationId,
-                  message: msg,
+                const conv = await getPrismaClient().directConversation.findUnique({
+                  where: { id: conversationId },
                 });
-              }
 
-              ws.send(JSON.stringify({
-                event: 'chat:direct_sent',
-                payload: { message: msg },
-              }));
+                if (conv) {
+                  const targetUserId = conv.user1Id === user.id ? conv.user2Id : conv.user1Id;
+                  globalRoomHub.sendToUser(targetUserId, 'chat:direct_received', {
+                    conversationId,
+                    message: msg,
+                  });
+                }
+
+                ws.send(JSON.stringify({
+                  event: 'chat:direct_sent',
+                  payload: { message: msg },
+                }));
+              } catch (err: any) {
+                ws.send(JSON.stringify({
+                  event: 'chat:error',
+                  payload: { message: err?.message || 'Không thể gửi tin nhắn' },
+                }));
+              }
             }
             break;
           }
@@ -290,7 +311,8 @@ export function setupWebSocketServer(httpServer: HttpServer): WebSocketServer {
         const removed = globalRoomHub.removePeer(currentRoomId, user.id, ws);
         if (removed) {
           try {
-            await leaveStudyRoom(user.id, currentRoomId);
+            // Preserve solo rooms on transient WS disconnects / F5; roomIdleTimeoutMinutes handles abandoned rooms.
+            await leaveStudyRoom(user.id, currentRoomId, { closeIfEmpty: false });
           } catch {
             // Ignore error during cleanup
           }

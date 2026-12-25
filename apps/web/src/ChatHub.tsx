@@ -22,9 +22,13 @@ export function ChatHub({ user, t }: ChatHubProps) {
   const [searching, setSearching] = useState(false);
   const [inputContent, setInputContent] = useState('');
   const [sending, setSending] = useState(false);
+  const [openingConv, setOpeningConv] = useState(false);
+  const [chatError, setChatError] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const msgReqRef = useRef(0);
+  const lastSentDraftRef = useRef('');
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -33,7 +37,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
   // Load danh sách hội thoại
   const loadConversations = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/chat/conversations');
+      const res = await fetch('/api/v1/chat/conversations', { credentials: 'include' });
       if (res.ok) {
         const data: ConversationSummary[] = await res.json();
         setConversations(data);
@@ -50,18 +54,25 @@ export function ChatHub({ user, t }: ChatHubProps) {
 
   // Load tin nhắn của hội thoại hiện tại
   const loadMessages = useCallback(async (convId: string) => {
+    const reqId = ++msgReqRef.current;
     setLoadingMessages(true);
+    setChatError('');
     try {
-      const res = await fetch(`/api/v1/chat/conversations/${convId}/messages`);
+      const res = await fetch(`/api/v1/chat/conversations/${convId}/messages`, { credentials: 'include' });
+      if (reqId !== msgReqRef.current) return;
       if (res.ok) {
         const data: DirectChatMessage[] = await res.json();
         setMessages(data);
         setTimeout(scrollToBottom, 50);
+      } else {
+        setChatError(t('Không thể tải lịch sử tin nhắn.', 'Failed to load messages.'));
       }
     } catch (err) {
+      if (reqId !== msgReqRef.current) return;
       console.error('Lỗi tải tin nhắn', err);
+      setChatError(t('Không thể kết nối tới máy chủ trò chuyện.', 'Could not reach the chat server.'));
     } finally {
-      setLoadingMessages(false);
+      if (reqId === msgReqRef.current) setLoadingMessages(false);
     }
   }, []);
 
@@ -71,7 +82,10 @@ export function ChatHub({ user, t }: ChatHubProps) {
 
     const unsubDirect = realtimeClient.on('chat:direct_received', (payload: { conversationId: string; message: DirectChatMessage }) => {
       if (payload.conversationId === activeConvId) {
-        setMessages((prev) => [...prev, payload.message]);
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === payload.message.id)) return prev;
+          return [...prev, payload.message];
+        });
         setTimeout(scrollToBottom, 50);
       }
       // Cập nhật danh sách hội thoại
@@ -79,6 +93,8 @@ export function ChatHub({ user, t }: ChatHubProps) {
     });
 
     const unsubSent = realtimeClient.on('chat:direct_sent', (payload: { message: DirectChatMessage }) => {
+      lastSentDraftRef.current = '';
+      setChatError('');
       setMessages((prev) => {
         if (prev.some((m) => m.id === payload.message.id)) return prev;
         return [...prev, payload.message];
@@ -87,11 +103,20 @@ export function ChatHub({ user, t }: ChatHubProps) {
       loadConversations();
     });
 
+    const unsubError = realtimeClient.on('chat:error', (payload?: { message?: string }) => {
+      setChatError(payload?.message || t('Gửi tin nhắn thất bại. Vui lòng thử lại.', 'Failed to send message. Please try again.'));
+      if (lastSentDraftRef.current) {
+        setInputContent((curr) => curr || lastSentDraftRef.current);
+        lastSentDraftRef.current = '';
+      }
+    });
+
     loadConversations();
 
     return () => {
       unsubDirect();
       unsubSent();
+      unsubError();
     };
   }, [activeConvId, loadConversations]);
 
@@ -119,7 +144,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
     setSearching(true);
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/v1/chat/students/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/v1/chat/students/search?q=${encodeURIComponent(q)}`, { credentials: 'include' });
         if (res.ok) {
           const list: StudentPublicProfile[] = await res.json();
           setSearchResults(list);
@@ -136,9 +161,12 @@ export function ChatHub({ user, t }: ChatHubProps) {
   const startConversationWith = async (targetUserId: string) => {
     setSearchQuery('');
     setSearchResults([]);
+    setOpeningConv(true);
+    setChatError('');
     try {
       const res = await fetch('/api/v1/chat/conversations', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUserId }),
       });
@@ -146,9 +174,14 @@ export function ChatHub({ user, t }: ChatHubProps) {
         const conv = await res.json();
         await loadConversations();
         setActiveConvId(conv.id);
+      } else {
+        setChatError(t('Không thể mở cuộc trò chuyện. Vui lòng thử lại.', 'Could not open conversation. Please try again.'));
       }
     } catch (err) {
       console.error('Lỗi tạo hội thoại', err);
+      setChatError(t('Lỗi kết nối khi mở cuộc trò chuyện.', 'Connection error opening conversation.'));
+    } finally {
+      setOpeningConv(false);
     }
   };
 
@@ -159,6 +192,8 @@ export function ChatHub({ user, t }: ChatHubProps) {
     if (!content || !activeConvId || sending) return;
 
     setSending(true);
+    setChatError('');
+    lastSentDraftRef.current = content;
     try {
       // Ưu tiên gửi qua WebSocket để tức thì
       realtimeClient.send('chat:direct_send', {
@@ -169,6 +204,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
       setInputContent('');
     } catch (err) {
       console.error('Lỗi gửi tin nhắn', err);
+      setChatError(t('Không thể gửi tin nhắn. Vui lòng thử lại.', 'Could not send message. Please try again.'));
     } finally {
       setSending(false);
     }
@@ -178,6 +214,12 @@ export function ChatHub({ user, t }: ChatHubProps) {
 
   return (
     <div className="page-stack">
+      <h1 className="sr-only">{t('Tin nhắn sinh viên', 'Student Messages')}</h1>
+      {chatError && (
+        <div className="error-notice" role="alert">
+          {chatError}
+        </div>
+      )}
       <div className="chat-container">
         {/* Sidebar danh sách hội thoại */}
         <aside className="chat-sidebar">
@@ -192,6 +234,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
                 onChange={(e) => handleSearchChange(e.target.value)}
               />
               {searching && <Spinner />}
+              {openingConv && <Spinner />}
 
               {/* Kết quả tìm kiếm */}
               {searchResults.length > 0 && (
@@ -208,7 +251,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
                       <div className="chat-search-meta">
                         <div className="chat-search-name">{st.name}</div>
                         <div className="chat-search-sub">
-                          {st.studentId ? `MSSV: ${st.studentId}` : st.email}
+                          {st.studentId ? `${t('Mã', 'ID')}: ${st.studentId}` : st.email}
                         </div>
                       </div>
                     </div>
@@ -262,7 +305,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
                         <span className={`chat-conv-snippet ${isUnread ? 'unread' : ''}`}>
                           {c.lastMessage
                             ? `${c.lastMessage.senderId === user.id ? 'Bạn: ' : ''}${c.lastMessage.content}`
-                            : c.otherUser.studentId ? `MSSV: ${c.otherUser.studentId}` : t('Bắt đầu trò chuyện', 'Start chatting')}
+                            : c.otherUser.studentId ? `${t('Mã', 'ID')}: ${c.otherUser.studentId}` : t('Bắt đầu trò chuyện', 'Start chatting')}
                         </span>
                         {isUnread && <span className="chat-unread-dot" />}
                       </div>
@@ -288,7 +331,7 @@ export function ChatHub({ user, t }: ChatHubProps) {
                     <h3>{activeConversation.otherUser.name}</h3>
                     <p>
                       {activeConversation.otherUser.studentId
-                        ? `MSSV: ${activeConversation.otherUser.studentId} · ${activeConversation.otherUser.email}`
+                        ? `${t('Mã', 'ID')}: ${activeConversation.otherUser.studentId} · ${activeConversation.otherUser.email}`
                         : activeConversation.otherUser.email}
                     </p>
                   </div>
@@ -369,8 +412,8 @@ export function ChatHub({ user, t }: ChatHubProps) {
               <h3>{t('Kênh trò chuyện sinh viên', 'Student Direct Chat')}</h3>
               <p>
                 {t(
-                  'Chọn một cuộc trò chuyện ở cột bên trái hoặc tìm kiếm MSSV để kết nối cùng bạn học.',
-                  'Select a conversation on the left or search a student ID to connect with classmates.'
+                  'Chọn một cuộc trò chuyện trong danh sách hoặc tìm kiếm theo mã/họ tên để kết nối cùng bạn học.',
+                  'Select a conversation from the list or search by ID/name to connect with classmates.'
                 )}
               </p>
             </div>

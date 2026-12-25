@@ -14,6 +14,34 @@ export const config = {
     tenant: process.env.MICROSOFT_TENANT_ID || 'organizations',
     redirectUri: process.env.MICROSOFT_REDIRECT_URI || 'http://localhost:3000/api/v1/auth/microsoft/callback',
   },
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/v1/auth/google/callback',
+  },
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || 'SchedUED <no-reply@sched-ued.local>',
+    previewMode: process.env.SMTP_PREVIEW_MODE === 'true' || process.env.NODE_ENV !== 'production',
+  },
+  telegram: {
+    botToken: process.env.TELEGRAM_BOT_TOKEN || '',
+    botUsername: process.env.TELEGRAM_BOT_USERNAME || '',
+  },
+  webPush: {
+    publicKey: process.env.VAPID_PUBLIC_KEY || '',
+    privateKey: process.env.VAPID_PRIVATE_KEY || '',
+    subject: process.env.VAPID_SUBJECT || 'mailto:no-reply@ued.udn.vn',
+  },
+  ai: {
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    timeoutMs: Number(process.env.AI_TIMEOUT_MS || 10_000),
+  },
 };
 
 function parsedUrl(value: string, name: string): URL {
@@ -64,6 +92,29 @@ export function validateEnvironment(environment: NodeJS.ProcessEnv): void {
     if (!domains.length || domains.some(value => value.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value))) {
       throw new Error('MICROSOFT_ALLOWED_EMAIL_DOMAINS must be a comma-separated list of DNS domains.');
     }
+  }
+
+  const googleClientId = environment.GOOGLE_CLIENT_ID?.trim() || '';
+  const googleClientSecret = environment.GOOGLE_CLIENT_SECRET || '';
+  if (Boolean(googleClientId) !== Boolean(googleClientSecret)) {
+    throw new Error('Google client ID and client secret must be configured together.');
+  }
+  if (googleClientId) {
+    const googleRedirectValue = environment.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/v1/auth/google/callback';
+    const googleRedirect = parsedUrl(googleRedirectValue, 'GOOGLE_REDIRECT_URI');
+    if (googleRedirect.username || googleRedirect.password || googleRedirect.search || googleRedirect.hash
+      || googleRedirect.pathname !== '/api/v1/auth/google/callback') {
+      throw new Error('GOOGLE_REDIRECT_URI must point exactly to /api/v1/auth/google/callback.');
+    }
+    if (production && (googleRedirect.protocol !== 'https:' || googleRedirect.origin !== webOrigin.origin)) {
+      throw new Error('Production Google redirect URI must use the WEB_ORIGIN HTTPS origin.');
+    }
+  }
+
+  const vapidPublicKey = environment.VAPID_PUBLIC_KEY?.trim() || '';
+  const vapidPrivateKey = environment.VAPID_PRIVATE_KEY?.trim() || '';
+  if (Boolean(vapidPublicKey) !== Boolean(vapidPrivateKey)) {
+    throw new Error('VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured together.');
   }
 }
 

@@ -539,7 +539,7 @@ export function CalendarPage({
                                 </span>
                               )}
                             </div>
-                            <span className="cal-agenda-badge">{item.calendarKind.toUpperCase()}</span>
+                            <span className="cal-agenda-badge">{calendarKindLabel(item.calendarKind, t)}</span>
                           </div>
                         ))}
                       </div>

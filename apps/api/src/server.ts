@@ -8,7 +8,9 @@ import { setupWebSocketServer } from './modules/realtime/websocket.server.js';
 
 assertConfig();
 const port = config.port;
-const stopWorker = process.env.WORKER_ENABLED === 'true' ? startWorkerLoop() : async () => {};
+const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+const workerEnabled = !isTestEnv && process.env.WORKER_ENABLED !== 'false';
+const stopWorker = workerEnabled ? startWorkerLoop() : async () => {};
 
 const server = app.listen(port, () => {
   console.info(`API listening on http://localhost:${port}`);

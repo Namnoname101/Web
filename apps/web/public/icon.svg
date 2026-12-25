@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="SchedUED">
+  <rect width="192" height="192" rx="40" fill="#1d4ed8"/>
+  <rect x="40" y="48" width="112" height="104" rx="18" fill="none" stroke="#ffffff" stroke-width="11"/>
+  <line x1="40" y1="80" x2="152" y2="80" stroke="#ffffff" stroke-width="11"/>
+  <line x1="72" y1="32" x2="72" y2="58" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  <line x1="120" y1="32" x2="120" y2="58" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M74 114 L90 130 L122 98" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

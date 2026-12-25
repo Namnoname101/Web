@@ -65,43 +65,148 @@ enum TaskBlockOrigin {
   @@map("task_block_origin_enum")
 }
 
-model User {
-  id               String   @id @default(uuid()) @db.Uuid
-  email            String   @unique @db.VarChar(320)
-  name             String   @db.VarChar(120)
-  passwordHash     String?  @map("password_hash") @db.Text
-  studentId        String?  @unique @map("student_id") @db.VarChar(64)
-  microsoftId      String?  @unique @map("microsoft_id") @db.VarChar(255)
-  locale           String   @default("vi") @db.VarChar(2)
-  minBlockMinutes  Int      @default(30) @map("min_block_minutes")
-  travelMinutes    Int      @default(15) @map("travel_minutes")
-  studyLocation    String?  @map("study_location") @db.VarChar(255)
-  notificationsEnabled Boolean @default(true) @map("notifications_enabled")
-  scheduleVersion Int      @default(0) @map("schedule_version")
-  isDemo           Boolean  @default(false) @map("is_demo")
-  telegramChatId   String?  @unique @map("telegram_chat_id") @db.Text
-  activeStartTime  DateTime @default(dbgenerated("'07:00:00'::time without time zone")) @map("active_start_time") @db.Time(0)
-  activeEndTime    DateTime @default(dbgenerated("'22:00:00'::time without time zone")) @map("active_end_time") @db.Time(0)
-  breakStartTime   DateTime @default(dbgenerated("'11:30:00'::time without time zone")) @map("break_start_time") @db.Time(0)
-  breakEndTime     DateTime @default(dbgenerated("'13:00:00'::time without time zone")) @map("break_end_time") @db.Time(0)
-  timezone         String   @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  events           Event[]
-  tasks            Task[]
-  sessions         Session[]
-  suggestions      Suggestion[]
-  notifications    Notification[]
-  integrations     Integration[]
-  academicRecords  AcademicRecord[]
-  hostedRooms          StudyRoom[]            @relation("HostedRooms")
-  roomParticipations   StudyRoomParticipant[]
-  sentRoomInvites      StudyRoomInvite[]      @relation("SentRoomInvites")
-  roomMessages         RoomChatMessage[]
-  directConversations1 DirectConversation[]   @relation("DirectConversations1")
-  directConversations2 DirectConversation[]   @relation("DirectConversations2")
-  directMessages       DirectChatMessage[]
+enum UserRole {
+  STUDENT
+  LECTURER
+  ADMIN
 
+  @@map("user_role_enum")
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  SUSPENDED
+
+  @@map("user_status_enum")
+}
+
+enum AutomationMode {
+  FULL_AUTO
+  SEMI_AUTO
+
+  @@map("automation_mode_enum")
+}
+
+enum StudyRoomStatus {
+  PENDING_APPROVAL
+  SCHEDULED
+  ACTIVE
+  CLOSED
+  REJECTED
+
+  @@map("study_room_status_enum")
+}
+
+enum StudyRoomType {
+  PUBLIC
+  PRIVATE
+  OFFICIAL
+
+  @@map("study_room_type_enum")
+}
+
+enum NotificationCategory {
+  DEADLINE_REMINDER
+  CLASS_REMINDER
+  SESSION_REMINDER
+  AUTO_SCHEDULE
+  SYNC_UPDATE
+  STUDY_ROOM
+  SYSTEM_ANNOUNCEMENT
+  SECURITY
+
+  @@map("notification_category_enum")
+}
+
+enum NotificationChannel {
+  IN_APP
+  BROWSER
+  EMAIL
+  TELEGRAM
+
+  @@map("notification_channel_enum")
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+
+  @@map("delivery_status_enum")
+}
+
+enum RegistrationPolicy {
+  OPEN_DOMAIN
+  ADMIN_APPROVAL
+  WHITELIST_ONLY
+  CLOSED
+
+  @@map("registration_policy_enum")
+}
+
+model User {
+  id                           String                 @id @default(uuid()) @db.Uuid
+  email                        String                 @unique @db.VarChar(320)
+  name                         String                 @db.VarChar(120)
+  passwordHash                 String?                @map("password_hash") @db.Text
+  studentId                    String?                @unique @map("student_id") @db.VarChar(64)
+  microsoftId                  String?                @unique @map("microsoft_id") @db.VarChar(255)
+  googleId                     String?                @unique @map("google_id") @db.VarChar(255)
+  role                         UserRole               @default(STUDENT)
+  status                       UserStatus             @default(ACTIVE)
+  locale                       String                 @default("vi") @db.VarChar(2)
+  minBlockMinutes              Int                    @default(30) @map("min_block_minutes")
+  travelMinutes                Int                    @default(15) @map("travel_minutes")
+  studyLocation                String?                @map("study_location") @db.VarChar(255)
+  notificationsEnabled         Boolean                @default(true) @map("notifications_enabled")
+  emailNotificationsEnabled    Boolean                @default(true) @map("email_notifications_enabled")
+  telegramNotificationsEnabled Boolean                @default(false) @map("telegram_notifications_enabled")
+  browserNotificationsEnabled  Boolean                @default(true) @map("browser_notifications_enabled")
+  contactEmail                 String?                @map("contact_email") @db.VarChar(320)
+  telegramLinkCode             String?                @unique @map("telegram_link_code") @db.VarChar(32)
+  automationMode               AutomationMode         @default(FULL_AUTO) @map("automation_mode")
+  autoApplySchoolChanges       Boolean                @default(false) @map("auto_apply_school_changes")
+  autoRescheduleOnConflict     Boolean                @default(true) @map("auto_reschedule_on_conflict")
+  reminderLeadMinutes          Int                    @default(15) @map("reminder_lead_minutes")
+  deadlineAlertHours           Json                   @default("[24,3,1]") @map("deadline_alert_hours") @db.JsonB
+  lastLoginAt                  DateTime?              @map("last_login_at") @db.Timestamptz(6)
+  lastLoginMethod              String?                @map("last_login_method") @db.VarChar(32)
+  suspendedReason              String?                @map("suspended_reason") @db.VarChar(255)
+  scheduleVersion              Int                    @default(0) @map("schedule_version")
+  isDemo                       Boolean                @default(false) @map("is_demo")
+  telegramChatId               String?                @unique @map("telegram_chat_id") @db.Text
+  activeStartTime              DateTime               @default(dbgenerated("'07:00:00'::time without time zone")) @map("active_start_time") @db.Time(0)
+  activeEndTime                DateTime               @default(dbgenerated("'22:00:00'::time without time zone")) @map("active_end_time") @db.Time(0)
+  breakStartTime               DateTime               @default(dbgenerated("'11:30:00'::time without time zone")) @map("break_start_time") @db.Time(0)
+  breakEndTime                 DateTime               @default(dbgenerated("'13:00:00'::time without time zone")) @map("break_end_time") @db.Time(0)
+  timezone                     String                 @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  createdAt                    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  events                       Event[]
+  tasks                        Task[]
+  sessions                     Session[]
+  suggestions                  Suggestion[]
+  notifications                Notification[]
+  notificationDeliveries       NotificationDelivery[]
+  integrations                 Integration[]
+  academicRecords              AcademicRecord[]
+  automationRuns               AutomationRun[]
+  auditLogs                    AuditLog[]             @relation("AuditActor")
+  hostedRooms                  StudyRoom[]            @relation("HostedRooms")
+  createdRooms                 StudyRoom[]            @relation("CreatedRooms")
+  closedRooms                  StudyRoom[]            @relation("ClosedRooms")
+  roomParticipations           StudyRoomParticipant[]
+  sentRoomInvites              StudyRoomInvite[]      @relation("SentRoomInvites")
+  roomMessages                 RoomChatMessage[]
+  directConversations1         DirectConversation[]   @relation("DirectConversations1")
+  directConversations2         DirectConversation[]   @relation("DirectConversations2")
+  directMessages               DirectChatMessage[]
+  pushSubscriptions            PushSubscription[]
+
+  @@index([role, status], map: "ix_users_role_status")
+  @@index([status, createdAt], map: "ix_users_status_created")
   @@map("users")
 }
 
@@ -128,22 +233,22 @@ model Event {
 }
 
 model Task {
-  id                 String              @id @default(uuid()) @db.Uuid
-  userId             String              @map("user_id") @db.Uuid
-  title              String              @db.VarChar(255)
-  notes              String              @default("") @db.Text
-  location           String?             @db.VarChar(255)
-  durationMinutes    Int                 @map("duration_minutes")
-  deadline           DateTime            @db.Timestamptz(6)
-  priority           TaskPriority        @default(MEDIUM)
-  status             TaskStatus          @default(PENDING)
-  isSplittable       Boolean             @default(true) @map("is_splittable")
-  isScheduled        Boolean             @default(false) @map("is_scheduled")
-  completedAt        DateTime?           @map("completed_at") @db.Timestamptz(6)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  scheduleBlocks     TaskScheduleBlock[]
+  id              String              @id @default(uuid()) @db.Uuid
+  userId          String              @map("user_id") @db.Uuid
+  title           String              @db.VarChar(255)
+  notes           String              @default("") @db.Text
+  location        String?             @db.VarChar(255)
+  durationMinutes Int                 @map("duration_minutes")
+  deadline        DateTime            @db.Timestamptz(6)
+  priority        TaskPriority        @default(MEDIUM)
+  status          TaskStatus          @default(PENDING)
+  isSplittable    Boolean             @default(true) @map("is_splittable")
+  isScheduled     Boolean             @default(false) @map("is_scheduled")
+  completedAt     DateTime?           @map("completed_at") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scheduleBlocks  TaskScheduleBlock[]
 
   @@unique([id, userId], map: "uq_tasks_id_user")
   @@index([userId, priority, deadline], map: "ix_tasks_scheduling_queue")
@@ -154,17 +259,17 @@ model Task {
 }
 
 model TaskScheduleBlock {
-  id        String            @id @default(uuid()) @db.Uuid
-  taskId    String            @map("task_id") @db.Uuid
-  userId    String            @map("user_id") @db.Uuid
-  startTime DateTime          @map("start_time") @db.Timestamptz(6)
-  endTime   DateTime          @map("end_time") @db.Timestamptz(6)
-  status    TaskBlockStatus   @default(SCHEDULED)
-  origin    TaskBlockOrigin   @default(AUTO)
-  location  String?           @db.VarChar(255)
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  task      Task              @relation(fields: [taskId, userId], references: [id, userId], onDelete: Cascade)
+  id        String          @id @default(uuid()) @db.Uuid
+  taskId    String          @map("task_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  startTime DateTime        @map("start_time") @db.Timestamptz(6)
+  endTime   DateTime        @map("end_time") @db.Timestamptz(6)
+  status    TaskBlockStatus @default(SCHEDULED)
+  origin    TaskBlockOrigin @default(AUTO)
+  location  String?         @db.VarChar(255)
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  task      Task            @relation(fields: [taskId, userId], references: [id, userId], onDelete: Cascade)
 
   @@unique([taskId, startTime, endTime], map: "uq_task_schedule_blocks_exact_slot")
   @@index([userId, startTime, endTime], map: "ix_task_schedule_blocks_user_time")
@@ -221,19 +326,19 @@ model OAuthAttempt {
 }
 
 model Suggestion {
-  id              String           @id @default(uuid()) @db.Uuid
-  userId          String           @map("user_id") @db.Uuid
-  kind            SuggestionKind
-  status          SuggestionStatus @default(PENDING)
-  titleVi         String           @map("title_vi") @db.VarChar(255)
-  titleEn         String           @map("title_en") @db.VarChar(255)
-  payload         Json             @db.JsonB
-  baseVersion     Int              @map("base_version")
-  sourceKey       String?          @map("source_key") @db.VarChar(512)
-  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  expiresAt       DateTime         @map("expires_at") @db.Timestamptz(6)
-  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz(6)
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  kind        SuggestionKind
+  status      SuggestionStatus @default(PENDING)
+  titleVi     String           @map("title_vi") @db.VarChar(255)
+  titleEn     String           @map("title_en") @db.VarChar(255)
+  payload     Json             @db.JsonB
+  baseVersion Int              @map("base_version")
+  sourceKey   String?          @map("source_key") @db.VarChar(512)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime         @map("expires_at") @db.Timestamptz(6)
+  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(6)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, sourceKey])
   @@index([userId, status, createdAt])
@@ -241,21 +346,120 @@ model Suggestion {
 }
 
 model Notification {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  titleVi   String    @map("title_vi") @db.VarChar(255)
-  titleEn   String    @map("title_en") @db.VarChar(255)
-  bodyVi    String    @map("body_vi") @db.Text
-  bodyEn    String    @map("body_en") @db.Text
-  dedupeKey String?   @map("dedupe_key") @db.VarChar(512)
-  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String                 @id @default(uuid()) @db.Uuid
+  userId     String                 @map("user_id") @db.Uuid
+  category   NotificationCategory   @default(SYSTEM_ANNOUNCEMENT)
+  titleVi    String                 @map("title_vi") @db.VarChar(255)
+  titleEn    String                 @map("title_en") @db.VarChar(255)
+  bodyVi     String                 @map("body_vi") @db.Text
+  bodyEn     String                 @map("body_en") @db.Text
+  actionUrl  String?                @map("action_url") @db.VarChar(255)
+  metadata   Json                   @default("{}") @db.JsonB
+  dedupeKey  String?                @map("dedupe_key") @db.VarChar(512)
+  readAt     DateTime?              @map("read_at") @db.Timestamptz(6)
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
 
   @@unique([userId, dedupeKey])
   @@index([userId, readAt, createdAt])
   @@index([userId, createdAt(sort: Desc)], map: "ix_notifications_user_created")
+  @@index([userId, category, createdAt(sort: Desc)], map: "ix_notifications_user_category")
   @@map("notifications")
+}
+
+model NotificationDelivery {
+  id             String              @id @default(uuid()) @db.Uuid
+  notificationId String              @map("notification_id") @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  channel        NotificationChannel
+  status         DeliveryStatus      @default(PENDING)
+  recipient      String?             @db.VarChar(320)
+  attempts       Int                 @default(0)
+  lastError      String?             @map("last_error") @db.VarChar(255)
+  sentAt         DateTime?           @map("sent_at") @db.Timestamptz(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  notification   Notification        @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel], map: "uq_notification_deliveries_channel")
+  @@index([status, createdAt], map: "ix_notification_deliveries_status")
+  @@index([userId, channel, createdAt(sort: Desc)], map: "ix_notification_deliveries_user_channel")
+  @@map("notification_deliveries")
+}
+
+model AutomationRun {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  trigger          String   @db.VarChar(64)
+  strategy         String   @default("BACKTRACKING") @db.VarChar(32)
+  status           String   @db.VarChar(32)
+  blocksCreated    Int      @default(0) @map("blocks_created")
+  blocksMoved      Int      @default(0) @map("blocks_moved")
+  unscheduledCount Int      @default(0) @map("unscheduled_count")
+  backtracks       Int      @default(0)
+  durationMs       Int      @default(0) @map("duration_ms")
+  summaryVi        String   @map("summary_vi") @db.Text
+  summaryEn        String   @map("summary_en") @db.Text
+  snapshot         Json     @default("{}") @db.JsonB
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "ix_automation_runs_user_created")
+  @@map("automation_runs")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorRole  String   @default("SYSTEM") @map("actor_role") @db.VarChar(32)
+  action     String   @db.VarChar(64)
+  targetType String   @map("target_type") @db.VarChar(64)
+  targetId   String?  @map("target_id") @db.VarChar(128)
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  metadata   Json     @default("{}") @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)], map: "ix_audit_logs_created")
+  @@index([actorId, createdAt(sort: Desc)], map: "ix_audit_logs_actor")
+  @@index([action, createdAt(sort: Desc)], map: "ix_audit_logs_action")
+  @@index([targetType, targetId], map: "ix_audit_logs_target")
+  @@map("audit_logs")
+}
+
+model SystemPolicy {
+  id                      String             @id @default("default") @db.VarChar(32)
+  registrationMode        RegistrationPolicy @default(OPEN_DOMAIN) @map("registration_mode")
+  allowedEmailDomains     Json               @default("[\"ued.udn.vn\"]") @map("allowed_email_domains") @db.JsonB
+  uedPortalFallbackBanner Boolean            @default(false) @map("ued_portal_fallback_banner")
+  roomAllowedStartHour    Int                @default(6) @map("room_allowed_start_hour")
+  roomAllowedEndHour      Int                @default(23) @map("room_allowed_end_hour")
+  roomMaxDurationMinutes  Int                @default(180) @map("room_max_duration_minutes")
+  roomMaxActivePerStudent Int                @default(1) @map("room_max_active_per_student")
+  roomIdleTimeoutMinutes  Int                @default(30) @map("room_idle_timeout_minutes")
+  roomRequireApproval     Boolean            @default(false) @map("room_require_approval")
+  defaultAutomationMode   AutomationMode     @default(FULL_AUTO) @map("default_automation_mode")
+  updatedById             String?            @map("updated_by_id") @db.Uuid
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("system_policies")
+}
+
+model AccessWhitelist {
+  id              String   @id @default(uuid()) @db.Uuid
+  studentId       String?  @unique @map("student_id") @db.VarChar(64)
+  email           String?  @unique @db.VarChar(320)
+  fullName        String?  @map("full_name") @db.VarChar(120)
+  role            UserRole @default(STUDENT)
+  note            String?  @db.VarChar(255)
+  createdById     String?  @map("created_by_id") @db.Uuid
+  claimedByUserId String?  @map("claimed_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc)], map: "ix_access_whitelist_created")
+  @@map("access_whitelist")
 }
 
 model Integration {
@@ -281,14 +485,14 @@ model Integration {
 }
 
 model AcademicRecord {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
-  category    String   @db.VarChar(64)
-  externalId  String   @map("external_id") @db.VarChar(512)
-  title       String   @db.VarChar(255)
-  data        Json     @db.JsonB
-  syncedAt    DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  category   String   @db.VarChar(64)
+  externalId String   @map("external_id") @db.VarChar(512)
+  title      String   @db.VarChar(255)
+  data       Json     @db.JsonB
+  syncedAt   DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, category, externalId])
   @@index([userId, syncedAt(sort: Desc)], map: "ix_academic_records_user_synced")
@@ -312,24 +516,38 @@ enum InviteStatus {
 }
 
 model StudyRoom {
-  id              String                 @id @default(uuid()) @db.Uuid
-  title           String                 @db.VarChar(120)
-  description     String?                @db.VarChar(255)
-  passcode        String?                @db.VarChar(32)
-  maxParticipants Int                    @default(6) @map("max_participants")
-  isClosed        Boolean                @default(false) @map("is_closed")
-  hostId          String                 @map("host_id") @db.Uuid
-  host            User                   @relation("HostedRooms", fields: [hostId], references: [id], onDelete: Cascade)
-  pomodoroState   RoomPomodoroState      @default(IDLE) @map("pomodoro_state")
-  focusMinutes    Int                    @default(25) @map("focus_minutes")
-  breakMinutes    Int                    @default(5) @map("break_minutes")
-  timerEndsAt     DateTime?              @map("timer_ends_at") @db.Timestamptz(6)
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
-  participants    StudyRoomParticipant[]
-  invites         StudyRoomInvite[]
-  messages        RoomChatMessage[]
+  id               String                 @id @default(uuid()) @db.Uuid
+  title            String                 @db.VarChar(120)
+  description      String?                @db.VarChar(255)
+  passcode         String?                @db.VarChar(32)
+  maxParticipants  Int                    @default(6) @map("max_participants")
+  isClosed         Boolean                @default(false) @map("is_closed")
+  status           StudyRoomStatus        @default(ACTIVE)
+  roomType         StudyRoomType          @default(PUBLIC) @map("room_type")
+  hostId           String                 @map("host_id") @db.Uuid
+  host             User                   @relation("HostedRooms", fields: [hostId], references: [id], onDelete: Cascade)
+  createdById      String?                @map("created_by_id") @db.Uuid
+  creator          User?                  @relation("CreatedRooms", fields: [createdById], references: [id], onDelete: SetNull)
+  scheduledStartAt DateTime               @default(now()) @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt   DateTime?              @map("scheduled_end_at") @db.Timestamptz(6)
+  closedAt         DateTime?              @map("closed_at") @db.Timestamptz(6)
+  closedById       String?                @map("closed_by_id") @db.Uuid
+  closedBy         User?                  @relation("ClosedRooms", fields: [closedById], references: [id], onDelete: SetNull)
+  closeReason      String?                @map("close_reason") @db.VarChar(255)
+  approvedById     String?                @map("approved_by_id") @db.Uuid
+  approvedAt       DateTime?              @map("approved_at") @db.Timestamptz(6)
+  pomodoroState    RoomPomodoroState      @default(IDLE) @map("pomodoro_state")
+  focusMinutes     Int                    @default(25) @map("focus_minutes")
+  breakMinutes     Int                    @default(5) @map("break_minutes")
+  timerEndsAt      DateTime?              @map("timer_ends_at") @db.Timestamptz(6)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  participants     StudyRoomParticipant[]
+  invites          StudyRoomInvite[]
+  messages         RoomChatMessage[]
 
+  @@index([status, scheduledStartAt, scheduledEndAt], map: "ix_study_rooms_status_schedule")
+  @@index([createdById, status], map: "ix_study_rooms_creator_status")
   @@map("study_rooms")
 }
 
@@ -402,4 +620,19 @@ model DirectChatMessage {
 
   @@index([conversationId, createdAt])
   @@map("direct_chat_messages")
+}
+
+model PushSubscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  endpoint   String   @unique @db.Text
+  p256dh     String   @db.Text
+  auth       String   @db.Text
+  userAgent  String?  @map("user_agent") @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "ix_push_subscriptions_user")
+  @@map("push_subscriptions")
 }

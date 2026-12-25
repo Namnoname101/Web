@@ -34,6 +34,9 @@
 .cal-create-pill {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  max-height: 46px;
   gap: 10px;
   padding: 10px 22px;
   background: #ffffff;
@@ -87,8 +90,8 @@
 }
 
 .cal-mini-arrow {
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   border-radius: 6px;
@@ -484,25 +487,48 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-right: 1px solid #f1f5f9;
-  overflow: hidden;
+  min-width: 0;
+  overflow: visible;
 }
 
 .cal-allday-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: 5px;
+  width: 100%;
+  min-height: 24px;
+  flex-shrink: 0;
+  padding: 3px 7px;
   border-radius: 6px;
   border: 1px solid transparent;
   font-size: 11px;
+  line-height: 1.2;
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   transition: all 0.15s ease;
+}
+
+.cal-allday-chip.cal-kind-personal {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.cal-allday-chip.cal-kind-study {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.cal-allday-chip.cal-kind-ued {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
 }
 
 .cal-allday-chip.cal-kind-deadline {
@@ -527,14 +553,17 @@
 
 .cal-allday-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
 }
 
 .cal-allday-time {
-  font-size: 10px;
+  font-size: 10.5px;
   opacity: 0.85;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
@@ -545,8 +574,8 @@
   display: grid;
   min-width: 800px;
   position: relative;
-  /* 16 hours * 56px = 896px total height */
-  height: 896px;
+  /* 18 hours * 56px = 1008px total height (06:00–24:00) */
+  height: 1008px;
 }
 
 /* Time Gutter Column */
