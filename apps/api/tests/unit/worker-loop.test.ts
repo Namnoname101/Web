@@ -20,6 +20,7 @@ vi.mock('@personal-schedule/database', () => ({
     session: { deleteMany: fixture.deleteSessions },
     oAuthAttempt: { deleteMany: fixture.deleteAttempts },
     integration: { findFirst: fixture.findIntegration, updateMany: fixture.updateIntegrations },
+    pushSubscription: { findMany: vi.fn().mockResolvedValue([]) },
   }),
 }));
 vi.mock('../../src/modules/integrations/outlook/outlook.service.js', () => ({ syncOutlook: vi.fn() }));

@@ -9,7 +9,7 @@ export type StudyRoomType = 'PUBLIC' | 'PRIVATE' | 'OFFICIAL';
 export type View = 'dashboard' | 'calendar' | 'tasks' | 'suggestions' | 'notifications' | 'integrations' | 'settings' | 'chat' | 'study-rooms' | 'admin';
 
 export interface User {
-  id: string; name: string; email: string; studentId?: string | null;
+  id: string; name: string; email: string; username?: string | null; studentId?: string | null;
   role?: UserRole; status?: UserStatus;
   locale: Locale; timezone: string; isDemo: boolean;
   activeStartTime: string; activeEndTime: string; breakStartTime: string; breakEndTime: string;

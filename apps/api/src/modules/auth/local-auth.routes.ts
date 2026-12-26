@@ -27,7 +27,7 @@ const loginSchema = z.object({
 
 const registerSchema = z.object({
   email: z.string().trim().email().max(320),
-  studentId: z.string().trim().regex(/^[a-zA-Z0-9._-]{3,64}$/).optional().or(z.literal('')),
+  username: z.string().trim().regex(/^[a-zA-Z0-9._-]{3,32}$/).optional().or(z.literal('')),
   name: z.string().trim().min(2).max(120),
   password: z.string().min(8).max(128),
 }).strict();
@@ -45,6 +45,7 @@ localAuthRouter.post('/auth/login', authRateLimit, async (req, res) => {
     where: {
       OR: [
         { email: normalized },
+        { username: { equals: normalized, mode: 'insensitive' } },
         { studentId: { equals: input.identifier.trim(), mode: 'insensitive' } },
       ],
     },
@@ -83,7 +84,7 @@ localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
   }
 
   const email = input.email.trim().toLowerCase();
-  const studentId = input.studentId?.trim() || null;
+  const username = input.username?.trim().toLowerCase() || null;
   const policy = await getSystemPolicy();
 
   if (policy.registrationMode === 'CLOSED') {
@@ -94,21 +95,18 @@ localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
     where: {
       OR: [
         { email },
-        ...(studentId ? [{ studentId: { equals: studentId, mode: 'insensitive' as const } }] : []),
+        ...(username ? [{ username: { equals: username, mode: 'insensitive' as const } }] : []),
       ],
     },
   });
   if (existing) {
-    throw new ApiError(409, 'ACCOUNT_EXISTS', 'Email hoặc mã sinh viên này đã được đăng ký.');
+    throw new ApiError(409, 'ACCOUNT_EXISTS', 'Email hoặc tên đăng nhập (username) này đã được sử dụng.');
   }
 
   const whitelistEntry = await db().accessWhitelist.findFirst({
     where: {
       claimedByUserId: null,
-      OR: [
-        { email },
-        ...(studentId ? [{ studentId: { equals: studentId, mode: 'insensitive' as const } }] : []),
-      ],
+      email,
     },
   });
 
@@ -138,7 +136,8 @@ localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
       data: {
         email,
         contactEmail: email,
-        studentId,
+        username,
+        studentId: null,
         name: input.name,
         passwordHash,
         role: assignedRole,
@@ -172,8 +171,8 @@ localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
       category: 'SECURITY',
       titleVi: 'Có tài khoản mới chờ phê duyệt',
       titleEn: 'New account awaiting approval',
-      bodyVi: `${user.name} (${user.email}${user.studentId ? ` · ${user.studentId}` : ''}) vừa đăng ký và đang chờ bạn duyệt.`,
-      bodyEn: `${user.name} (${user.email}${user.studentId ? ` · ${user.studentId}` : ''}) registered and awaits your approval.`,
+      bodyVi: `${user.name} (${user.email}${user.username ? ` · @${user.username}` : ''}) vừa đăng ký và đang chờ bạn duyệt.`,
+      bodyEn: `${user.name} (${user.email}${user.username ? ` · @${user.username}` : ''}) registered and awaits your approval.`,
       actionUrl: '#admin',
       channels: ['IN_APP', 'BROWSER', 'EMAIL'],
       force: true,

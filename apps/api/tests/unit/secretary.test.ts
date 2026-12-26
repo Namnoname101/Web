@@ -207,74 +207,80 @@ describe('AI Secretary parser & service', () => {
   });
 
   it('executes conflict recovery and returns Change Receipt + automationRunId without crashing on UED class conflicts', async () => {
-    mockDb.user.findUnique.mockResolvedValue({
-      id: 'u1',
-      name: 'SV Test',
-      status: 'ACTIVE',
-      role: 'STUDENT',
-      timezone: 'Asia/Ho_Chi_Minh',
-      travelMinutes: 15,
-      activeStartTime: new Date('1970-01-01T07:00:00Z'),
-      activeEndTime: new Date('1970-01-01T22:00:00Z'),
-      breakStartTime: new Date('1970-01-01T11:30:00Z'),
-      breakEndTime: new Date('1970-01-01T13:00:00Z'),
-    });
-    mockDb.event.findMany
-      .mockResolvedValueOnce([]) // context
-      .mockResolvedValueOnce([
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T10:00:00+07:00'));
+    try {
+      mockDb.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        name: 'SV Test',
+        status: 'ACTIVE',
+        role: 'STUDENT',
+        timezone: 'Asia/Ho_Chi_Minh',
+        travelMinutes: 15,
+        activeStartTime: new Date('1970-01-01T07:00:00Z'),
+        activeEndTime: new Date('1970-01-01T22:00:00Z'),
+        breakStartTime: new Date('1970-01-01T11:30:00Z'),
+        breakEndTime: new Date('1970-01-01T13:00:00Z'),
+      });
+      mockDb.event.findMany
+        .mockResolvedValueOnce([]) // context
+        .mockResolvedValueOnce([
+          {
+            title: 'Lập trình Web (UED)',
+            startTime: new Date('2026-12-26T14:00:00+07:00'),
+            endTime: new Date('2026-12-26T17:00:00+07:00'),
+            location: 'A5.203',
+            source: 'SCHOOL_PORTAL',
+          },
+        ]); // collision check
+      mockDb.task.findMany.mockResolvedValue([]);
+
+      const conflictReceipt = await executeSecretaryCommand('u1', 'Chiều mai 14h-17h bận đi làm thêm');
+      expect(conflictReceipt.conflicts).toHaveLength(1);
+      expect(conflictReceipt.conflicts[0].conflictingTitle).toBe('Lập trình Web (UED)');
+      expect(conflictReceipt.createdEvents).toHaveLength(0);
+
+      // Now test clean execution with a displaced AUTO study session
+      mockDb.event.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      const movedStart = new Date('2026-12-26T14:00:00+07:00');
+      const movedEnd = new Date('2026-12-26T15:30:00+07:00');
+      mockResolveConflicts.mockResolvedValueOnce({
+        movedBlocks: [{ id: 'b1', taskId: 't1', startTime: movedStart, endTime: movedEnd, location: 'Thư viện' }],
+      });
+      mockDb.event.create.mockResolvedValueOnce({
+        id: 'ev1',
+        title: 'Đi chơi Noel',
+        startTime: movedStart,
+        endTime: new Date('2026-12-26T17:00:00+07:00'),
+        location: null,
+      });
+      mockAutoScheduleUser.mockResolvedValueOnce({
+        id: 'run-ai-1',
+        durationMs: 4,
+        backtracks: 0,
+        blocksCreated: 1,
+        blocksMoved: 1,
+        unscheduledCount: 0,
+      });
+      mockDb.task.findMany
+        .mockResolvedValueOnce([]) // context
+        .mockResolvedValueOnce([{ id: 't1', title: 'Ôn thi CSDL', isScheduled: true }]); // receipt hydrate
+      mockDb.taskScheduleBlock.findMany.mockResolvedValueOnce([
         {
-          title: 'Lập trình Web (UED)',
-          startTime: new Date('2026-12-26T14:00:00+07:00'),
-          endTime: new Date('2026-12-26T17:00:00+07:00'),
-          location: 'A5.203',
-          source: 'SCHOOL_PORTAL',
+          taskId: 't1',
+          startTime: new Date('2026-12-27T08:00:00+07:00'),
+          endTime: new Date('2026-12-27T09:30:00+07:00'),
+          location: 'Thư viện',
         },
-      ]); // collision check
-    mockDb.task.findMany.mockResolvedValue([]);
+      ]);
 
-    const conflictReceipt = await executeSecretaryCommand('u1', 'Chiều mai 14h-17h bận đi làm thêm');
-    expect(conflictReceipt.conflicts).toHaveLength(1);
-    expect(conflictReceipt.conflicts[0].conflictingTitle).toBe('Lập trình Web (UED)');
-    expect(conflictReceipt.createdEvents).toHaveLength(0);
-
-    // Now test clean execution with a displaced AUTO study session
-    mockDb.event.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-    const movedStart = new Date('2026-12-26T14:00:00+07:00');
-    const movedEnd = new Date('2026-12-26T15:30:00+07:00');
-    mockResolveConflicts.mockResolvedValueOnce({
-      movedBlocks: [{ id: 'b1', taskId: 't1', startTime: movedStart, endTime: movedEnd, location: 'Thư viện' }],
-    });
-    mockDb.event.create.mockResolvedValueOnce({
-      id: 'ev1',
-      title: 'Đi chơi Noel',
-      startTime: movedStart,
-      endTime: new Date('2026-12-26T17:00:00+07:00'),
-      location: null,
-    });
-    mockAutoScheduleUser.mockResolvedValueOnce({
-      id: 'run-ai-1',
-      durationMs: 4,
-      backtracks: 0,
-      blocksCreated: 1,
-      blocksMoved: 1,
-      unscheduledCount: 0,
-    });
-    mockDb.task.findMany
-      .mockResolvedValueOnce([]) // context
-      .mockResolvedValueOnce([{ id: 't1', title: 'Ôn thi CSDL', isScheduled: true }]); // receipt hydrate
-    mockDb.taskScheduleBlock.findMany.mockResolvedValueOnce([
-      {
-        taskId: 't1',
-        startTime: new Date('2026-12-27T08:00:00+07:00'),
-        endTime: new Date('2026-12-27T09:30:00+07:00'),
-        location: 'Thư viện',
-      },
-    ]);
-
-    const okReceipt = await executeSecretaryCommand('u1', 'Chiều mai 14h-17h đi chơi Noel ưu tiên hàng đầu');
-    expect(okReceipt.createdEvents).toHaveLength(1);
-    expect(okReceipt.movedSessions).toHaveLength(1);
-    expect(okReceipt.automationRunId).toBe('run-ai-1');
-    expect(okReceipt.cspStats?.durationMs).toBe(4);
+      const okReceipt = await executeSecretaryCommand('u1', 'Chiều mai 14h-17h đi chơi Noel ưu tiên hàng đầu');
+      expect(okReceipt.createdEvents).toHaveLength(1);
+      expect(okReceipt.movedSessions).toHaveLength(1);
+      expect(okReceipt.automationRunId).toBe('run-ai-1');
+      expect(okReceipt.cspStats?.durationMs).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -111,6 +111,59 @@ describe('Strict professor Round 1 regression tests', () => {
     ).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_PENDING_APPROVAL' });
   });
 
+  it('detaches an unverified squatted studentId instead of merging a real UED login', async () => {
+    mockDb.user.findUnique.mockResolvedValueOnce({
+      id: 'squatter-1',
+      email: 'attacker@gmail.com',
+      studentId: '3120224099',
+      passwordHash: 'scrypt$salt$hash',
+      status: 'ACTIVE',
+    });
+    mockDb.integration.findUnique
+      .mockResolvedValueOnce(null) // isVerifiedUedOwner check -> NO prior UED link
+      .mockResolvedValueOnce(null); // existingIntegration cursor lookup for new user
+    mockDb.user.update.mockResolvedValueOnce({ id: 'squatter-1', studentId: null });
+    mockDb.systemPolicy.findUnique.mockResolvedValueOnce({ id: 'default', registrationMode: 'OPEN_DOMAIN', defaultAutomationMode: 'FULL_AUTO' });
+    mockDb.accessWhitelist.findFirst.mockResolvedValueOnce(null);
+    mockDb.user.create.mockResolvedValueOnce({
+      id: 'real-student-1',
+      email: '3120224099@students.ued.invalid',
+      studentId: '3120224099',
+      status: 'ACTIVE',
+      role: 'STUDENT',
+    });
+    mockDb.integration.upsert.mockResolvedValueOnce({});
+
+    const res = await connectVerifiedUed({ studentId: '3120224099', name: 'Sinh Viên Thật' }, { cookies: [], origins: [] });
+
+    expect(mockDb.user.update).toHaveBeenCalledWith({
+      where: { id: 'squatter-1' },
+      data: { studentId: null },
+    });
+    expect(mockDb.user.create).toHaveBeenCalledOnce();
+    expect(res.id).toBe('real-student-1');
+  });
+
+  it('still logs into a legitimate UED owner who later added a local backup password', async () => {
+    mockDb.user.findUnique.mockResolvedValueOnce({
+      id: 'legit-1',
+      email: 'legit@ued.udn.vn',
+      studentId: '3120224088',
+      passwordHash: 'scrypt$salt$hash',
+      status: 'ACTIVE',
+    });
+    mockDb.integration.findUnique
+      .mockResolvedValueOnce({ id: 'int-ued-1' }) // isVerifiedUedOwner check -> verified UED link exists!
+      .mockResolvedValueOnce({ cursor: {} }); // existingIntegration cursor lookup
+    mockDb.integration.upsert.mockResolvedValueOnce({});
+
+    const res = await connectVerifiedUed({ studentId: '3120224088' }, { cookies: [], origins: [] });
+
+    expect(mockDb.user.update).not.toHaveBeenCalled();
+    expect(mockDb.user.create).not.toHaveBeenCalled();
+    expect(res.id).toBe('legit-1');
+  });
+
   it('skips retrying failed deliveries for inactive users or disabled channels', async () => {
     mockDb.notificationDelivery.findMany.mockResolvedValue([
       {

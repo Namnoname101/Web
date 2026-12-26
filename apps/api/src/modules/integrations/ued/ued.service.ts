@@ -116,6 +116,23 @@ export function uedChangeIdentity(change: NonNullable<ReturnType<typeof uedEvent
     expectedUpdatedAt: change.expectedUpdatedAt, changes: change.changes };
 }
 
+/**
+ * Checks whether an existing account holding a `studentId` actually verified
+ * ownership of that UED identity (prevents pre-registration MSSV squatting).
+ */
+async function isVerifiedUedOwner(
+  tx: Prisma.TransactionClient,
+  candidate: { id: string; email?: string | null; passwordHash?: string | null },
+): Promise<boolean> {
+  if (!candidate.passwordHash) return true;
+  if ((candidate.email || '').toLowerCase().endsWith('@students.ued.invalid')) return true;
+  const linked = await tx.integration.findUnique({
+    where: { userId_provider: { userId: candidate.id, provider: 'UED' } },
+    select: { id: true },
+  });
+  return Boolean(linked);
+}
+
 /** Link only by a verified student ID. An unverified email never joins accounts. */
 export async function connectVerifiedUed(identity: { studentId: string; name?: string }, storageState: UedStorageState, userId?: string) {
   const db = getPrismaClient();
@@ -131,16 +148,26 @@ export async function connectVerifiedUed(identity: { studentId: string; name?: s
       const owner = typeof tx.user.findFirst === 'function'
         ? await tx.user.findFirst({ where: { studentId: { equals: identity.studentId, mode: 'insensitive' } } })
         : await tx.user.findUnique({ where: { studentId: identity.studentId } });
-      if (owner && owner.id !== userId) throw new ApiError(409, 'UED_ALREADY_LINKED');
+      if (owner && owner.id !== userId) {
+        if (await isVerifiedUedOwner(tx, owner)) {
+          throw new ApiError(409, 'UED_ALREADY_LINKED');
+        }
+        await tx.user.update({ where: { id: owner.id }, data: { studentId: null } });
+      }
       user = await tx.user.update({ where: { id: userId }, data: { studentId: identity.studentId } });
     } else {
       const existingUser = typeof tx.user.findFirst === 'function'
         ? await tx.user.findFirst({ where: { studentId: { equals: identity.studentId, mode: 'insensitive' } } })
         : await tx.user.findUnique({ where: { studentId: identity.studentId } });
-      if (existingUser) {
-        if (existingUser.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED', existingUser.suspendedReason || 'Tài khoản đã bị tạm khóa bởi quản trị viên.');
-        if (existingUser.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL', 'Tài khoản của bạn đang chờ quản trị viên phê duyệt.');
-        user = existingUser;
+      let verifiedOwner = existingUser;
+      if (verifiedOwner && !(await isVerifiedUedOwner(tx, verifiedOwner))) {
+        await tx.user.update({ where: { id: verifiedOwner.id }, data: { studentId: null } });
+        verifiedOwner = null;
+      }
+      if (verifiedOwner) {
+        if (verifiedOwner.status === 'SUSPENDED') throw new ApiError(403, 'ACCOUNT_SUSPENDED', verifiedOwner.suspendedReason || 'Tài khoản đã bị tạm khóa bởi quản trị viên.');
+        if (verifiedOwner.status === 'PENDING_APPROVAL') throw new ApiError(403, 'ACCOUNT_PENDING_APPROVAL', 'Tài khoản của bạn đang chờ quản trị viên phê duyệt.');
+        user = verifiedOwner;
       } else {
         const policy = typeof tx.systemPolicy?.findUnique === 'function' ? await getSystemPolicy(tx) : null;
         const whitelistEntry = typeof tx.accessWhitelist?.findFirst === 'function'

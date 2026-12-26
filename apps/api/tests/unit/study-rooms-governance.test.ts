@@ -84,6 +84,12 @@ describe('Study room governance', () => {
     ).rejects.toMatchObject({ status: 403, code: 'OFFICIAL_ROOM_FORBIDDEN' });
   });
 
+function futureVnIso(daysAhead: number, hourVn: number, minuteVn = 0): string {
+  const base = new Date(Date.now() + daysAhead * 86_400_000);
+  const utcMs = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), hourVn - 7, minuteVn, 0);
+  return new Date(utcMs).toISOString();
+}
+
   it('allows lecturer to create an OFFICIAL room with up to 16 participants', async () => {
     const room = await createStudyRoom(
       { id: 'gv1', role: 'LECTURER' },
@@ -91,7 +97,7 @@ describe('Study room governance', () => {
         title: 'Ôn tập CSP',
         roomType: 'OFFICIAL',
         maxParticipants: 12,
-        scheduledStartAt: '2026-12-26T02:00:00Z', // 09:00 Asia/Ho_Chi_Minh
+        scheduledStartAt: futureVnIso(2, 9, 0), // 09:00 Asia/Ho_Chi_Minh
         durationMinutes: 120,
       },
     );
@@ -106,7 +112,7 @@ describe('Study room governance', () => {
         { id: 's1', role: 'STUDENT', timezone: 'Asia/Ho_Chi_Minh' },
         {
           title: 'Late Night',
-          scheduledStartAt: '2026-12-26T16:30:00Z', // 23:30 VN time
+          scheduledStartAt: futureVnIso(2, 23, 30), // 23:30 VN time
           durationMinutes: 60,
         },
       ),
@@ -120,7 +126,7 @@ describe('Study room governance', () => {
         { id: 's1', role: 'STUDENT', timezone: 'Asia/Ho_Chi_Minh' },
         {
           title: 'Second Room',
-          scheduledStartAt: '2026-12-26T03:00:00Z', // 10:00 VN
+          scheduledStartAt: futureVnIso(2, 10, 0), // 10:00 VN
           durationMinutes: 60,
         },
       ),
@@ -134,7 +140,7 @@ describe('Study room governance', () => {
       { id: 's1', role: 'STUDENT', timezone: 'Asia/Ho_Chi_Minh' },
       {
         title: 'Moderated Room',
-        scheduledStartAt: '2026-12-26T03:00:00Z',
+        scheduledStartAt: futureVnIso(2, 10, 0),
         durationMinutes: 60,
       },
     );

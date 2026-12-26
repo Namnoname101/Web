@@ -73,6 +73,7 @@ export function publicUser(user: User) {
   return {
     id: user.id,
     email: user.email,
+    username: user.username ?? null,
     name: user.name,
     studentId: user.studentId,
     role: user.role,

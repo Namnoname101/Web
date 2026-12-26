@@ -369,11 +369,11 @@ export default function App() {
     }
     await globalAction(async () => {
       setAuthNotice('');
-      const studentId = String(f.get('studentId') || '').trim();
+      const username = String(f.get('username') || '').trim();
       const res = await api<{ status: string; message?: string; user?: User }>('/auth/register', 'POST', {
         name: String(f.get('name')).trim(),
         email: String(f.get('email')).trim(),
-        ...(studentId ? { studentId } : {}),
+        ...(username ? { username } : {}),
         password,
       });
       if (res.status === 'PENDING_APPROVAL') {
@@ -565,7 +565,7 @@ export default function App() {
     const regPolicyHint = {
       OPEN_DOMAIN: t(`Email đuôi @${(config.allowedEmailDomains || ['ued.udn.vn']).join(', @')} hoặc nằm trong Whitelist được duyệt ngay.`, `Emails ending in @${(config.allowedEmailDomains || ['ued.udn.vn']).join(', @')} or on the whitelist activate immediately.`),
       ADMIN_APPROVAL: t('Tài khoản mới cần Quản trị viên phê duyệt trước khi đăng nhập.', 'New accounts require administrator approval before sign-in.'),
-      WHITELIST_ONLY: t('Chỉ MSSV/Email nằm trong danh sách duyệt trước (Whitelist) mới có thể đăng ký.', 'Only pre-approved whitelist student IDs/emails can register.'),
+      WHITELIST_ONLY: t('Chỉ Email nằm trong danh sách duyệt trước (Whitelist) mới có thể đăng ký.', 'Only pre-approved whitelist emails can register.'),
       CLOSED: t('Hệ thống hiện đang tạm đóng đăng ký mới.', 'New registrations are currently closed.'),
     }[config.registrationMode || 'OPEN_DOMAIN'];
 
@@ -617,7 +617,7 @@ export default function App() {
             {loginTab === 'login' && (
               <form className="form-stack" onSubmit={handleLocalLogin} style={{ textAlign: 'left' }}>
                 <Field label={t('Email, Username hoặc MSSV', 'Email, Username or Student ID')}>
-                  <input name="identifier" autoComplete="username" required placeholder="admin@ued.udn.vn" />
+                  <input name="identifier" autoComplete="username" required placeholder="sinhvien@ued.udn.vn hoặc username" />
                 </Field>
                 <Field label={t('Mật khẩu', 'Password')}>
                   <div className="password-field-wrap">
@@ -642,8 +642,8 @@ export default function App() {
                 <Field label={t('Email', 'Email address')}>
                   <input name="email" type="email" required autoComplete="email" placeholder="sinhvien@ued.udn.vn" />
                 </Field>
-                <Field label={t('Username hoặc Mã sinh viên (tùy chọn)', 'Username or Student ID (optional)')}>
-                  <input name="studentId" maxLength={64} placeholder="3120224..." />
+                <Field label={t('Tên đăng nhập / Username (tùy chọn)', 'Username (optional)')} hint={t('Dùng để đăng nhập nhanh. Nếu có tài khoản UED, bạn liên kết MSSV sau khi đăng nhập.', 'Used for quick sign-in. Link your UED Student ID inside the app after signing in.')}>
+                  <input name="username" maxLength={32} autoComplete="username" placeholder="vd: nguyenvana" />
                 </Field>
                 <Field label={t('Mật khẩu (tối thiểu 8 ký tự, gồm chữ và số)', 'Password (min 8 chars, letters + numbers)')}>
                   <div className="password-field-wrap">
