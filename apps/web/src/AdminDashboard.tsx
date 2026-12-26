@@ -104,14 +104,20 @@ const labels: Record<string, [string, string]> = {
   MICROSOFT: ['Microsoft', 'Microsoft'], DEMO: ['Bản demo', 'Demo'],
   IN_APP: ['Ứng dụng', 'In-app'], BROWSER: ['Trình duyệt', 'Browser'], EMAIL: ['Email', 'Email'], TELEGRAM: ['Telegram', 'Telegram'],
   USER_LOGIN: ['Đăng nhập', 'User login'], USER_REGISTERED: ['Đăng ký tài khoản', 'Registered'],
+  USER_REGISTER: ['Đăng ký tài khoản', 'Registered'],
+  USER_APPROVED: ['Duyệt tài khoản', 'Account approved'],
+  USER_REACTIVATED: ['Kích hoạt lại', 'Reactivated'],
+  PASSWORD_UPDATED: ['Đổi mật khẩu', 'Password updated'],
   USER_CREATED: ['Tạo người dùng', 'User created'], USER_UPDATED: ['Cập nhật người dùng', 'User updated'],
   USER_ROLE_CHANGED: ['Đổi vai trò', 'Role changed'], USER_SUSPENDED: ['Khóa tài khoản', 'User suspended'],
   ROOM_CREATED: ['Tạo phòng học', 'Room created'], ROOM_CLOSED: ['Đóng phòng học', 'Room closed'],
+  ROOM_JOINED: ['Vào phòng học', 'Joined room'],
   ROOM_FORCE_CLOSED: ['Đóng phòng (Quản trị)', 'Force-closed room'], ROOM_APPROVED: ['Duyệt phòng học', 'Room approved'],
   ROOM_REJECTED: ['Từ chối phòng học', 'Room rejected'], POLICY_UPDATED: ['Cập nhật chính sách', 'Policy updated'],
   TIMETABLE_IMPORTED: ['Nhập thời khóa biểu', 'Timetable imported'], AI_SECRETARY_COMMAND: ['Điều phối lịch nhanh', 'Quick schedule'],
   ANNOUNCEMENT_BROADCAST: ['Gửi thông báo chung', 'Announcement sent'],
   WHITELIST_ADDED: ['Thêm danh sách cho phép', 'Whitelist added'], WHITELIST_REMOVED: ['Xóa danh sách cho phép', 'Whitelist removed'],
+  SYSTEM: ['Hệ thống', 'System'],
   USER: ['Người dùng', 'User'], STUDY_ROOM: ['Phòng học', 'Study room'], SYSTEM_POLICY: ['Chính sách', 'System policy'],
   SCHEDULE: ['Lịch trình', 'Schedule'], EVENT: ['Sự kiện', 'Event'], NOTIFICATION: ['Thông báo', 'Notification'],
   ACCESS_WHITELIST: ['Danh sách cho phép', 'Whitelist'],
@@ -231,11 +237,16 @@ function AdminTable({ title, columns, t, children }: { title: string; columns: s
 
 function PersonCell({ person, t }: { person: Person | null; t: Translate }) {
   if (!person) return <>—</>;
-  return <>
-    <strong>{person.name}</strong>
-    <small>{[person.studentId && `${person.role === 'ADMIN' || person.role === 'LECTURER' ? t('Mã', 'ID') : t('MSSV', 'Student ID')} ${person.studentId}`, person.role && label(person.role, t)]
-      .filter(Boolean).join(' · ') || '—'}</small>
-  </>;
+  const sub = [
+    person.studentId && `${person.role === 'ADMIN' || person.role === 'LECTURER' ? t('Mã', 'ID') : t('MSSV', 'Student ID')} ${person.studentId}`,
+    person.role && label(person.role, t),
+  ].filter(Boolean).join(' · ');
+  return (
+    <div style={{ display: 'grid', gap: 2 }}>
+      <strong style={{ color: 'var(--app-ink)', fontWeight: 600 }}>{person.name}</strong>
+      {sub && <span className="admin-muted" style={{ fontSize: 11.5 }}>{sub}</span>}
+    </div>
+  );
 }
 
 function readField(fields: FormData, name: string) {
@@ -391,7 +402,7 @@ function Accounts(props: DashboardProps) {
         </form>
       </div>
       <div className="admin-filters">
-        <form className="admin-search" onSubmit={event => {
+        <form className="admin-search-form" onSubmit={event => {
           event.preventDefault();
           setSearch(readField(new FormData(event.currentTarget), 'q'));
         }}>
@@ -716,6 +727,14 @@ const metadataKeyLabels: Record<string, [string, string]> = {
   scheduledEndAt: ['Kết thúc', 'End'],
   email: ['Email', 'Email'],
   studentId: ['MSSV', 'Student ID'],
+  from: ['Từ', 'From'],
+  to: ['Sang', 'To'],
+  allowedEmailDomains: ['Tên miền cho phép', 'Allowed domains'],
+  registrationMode: ['Chế độ đăng ký', 'Registration mode'],
+  whitelisted: ['Trong danh sách cho phép', 'Whitelisted'],
+  defaultAutomationMode: ['Chế độ tự động', 'Automation mode'],
+  roomRequireApproval: ['Duyệt phòng học', 'Room approval'],
+  uedPortalFallbackBanner: ['Cảnh báo bảo trì UED', 'UED fallback banner'],
 };
 
 const metadataValueLabels: Record<string, [string, string]> = {
@@ -736,7 +755,14 @@ function formatAuditMetadata(metadata: Record<string, unknown> | null, t: Transl
   return entries.map(([key, value]) => {
     const keyText = metadataKeyLabels[key] ? t(...metadataKeyLabels[key]) : key;
     let valText: string;
-    if (typeof value === 'object') {
+    if (Array.isArray(value)) {
+      valText = value.map(item => {
+        const s = String(item);
+        return labels[s] ? t(...labels[s]) : metadataValueLabels[s] ? t(...metadataValueLabels[s]) : s;
+      }).join(', ');
+    } else if (typeof value === 'boolean') {
+      valText = value ? t('Có', 'Yes') : t('Không', 'No');
+    } else if (typeof value === 'object') {
       valText = JSON.stringify(value);
     } else {
       const str = String(value);
@@ -778,7 +804,7 @@ function AuditTab(props: DashboardProps) {
                 {rows.map(row => (
                   <tr key={row.id}>
                     <td className="admin-date">{displayDate(row.createdAt, props)}</td>
-                    <td><PersonCell person={row.actor} t={t} /><div className="admin-muted">{label(row.actorRole, t)}</div></td>
+                    <td>{row.actor ? <PersonCell person={row.actor} t={t} /> : <span className="admin-muted">{label(row.actorRole, t)}</span>}</td>
                     <td><Badge value={row.action} t={t} tone="neutral" /></td>
                     <td>{label(row.targetType, t)}{row.targetId ? ` · ${row.targetId.slice(0, 8)}` : ''}</td>
                     <td className="admin-muted">{formatAuditMetadata(row.metadata, t)}</td>
