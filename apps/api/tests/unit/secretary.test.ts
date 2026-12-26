@@ -38,6 +38,7 @@ vi.mock('../../src/modules/scheduling/automation.service.js', () => ({
 import { config } from '../../src/config.js';
 import {
   inferTaskPriority,
+  normalizeVietnameseTimeShorthand,
   parseSecretaryCommand,
   parseWithLocalNlp,
   type SecretaryContext,
@@ -119,6 +120,55 @@ describe('AI Secretary parser & service', () => {
       expect(plan.actions[0].endTimeIso).toBe('2026-12-26T02:30:00.000Z');   // 09:30 +07:00
       expect(plan.actions[0].title.toLowerCase()).toContain('thi');
     }
+  });
+
+  it('normalizes Vietnamese half-hour shorthand accurately without corrupting words', () => {
+    expect(normalizeVietnameseTimeShorthand('Chiều mai tôi đi đá bóng từ 4r đến 6h')).toBe('Chiều mai tôi đi đá bóng từ 4h30 đến 6h');
+    expect(normalizeVietnameseTimeShorthand('1r-3r chiều')).toBe('1h30-3h30 chiều');
+    expect(normalizeVietnameseTimeShorthand('7 rưỡi sáng')).toBe('7h30 sáng');
+    expect(normalizeVietnameseTimeShorthand('4ram và 3rd floor')).toBe('4ram và 3rd floor');
+  });
+
+  it('parses "Chiều mai tôi đi đá bóng từ 4r đến 6h" as 16:30–18:00 tomorrow', () => {
+    const plan = parseWithLocalNlp('Chiều mai tôi đi đá bóng từ 4r đến 6h', baseContext);
+    expect(plan.actions).toHaveLength(1);
+    expect(plan.actions[0].kind).toBe('CREATE_PRIORITY_EVENT');
+    if (plan.actions[0].kind === 'CREATE_PRIORITY_EVENT') {
+      expect(plan.actions[0].startTimeIso).toBe('2026-12-26T09:30:00.000Z');
+      expect(plan.actions[0].endTimeIso).toBe('2026-12-26T11:00:00.000Z');
+    }
+  });
+
+  it('sends pre-normalized 4h30 text to Gemini so half-hour times are never rounded down', async () => {
+    config.ai.geminiApiKey = 'fake-test-key';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                actions: [{
+                  kind: 'CREATE_PRIORITY_EVENT',
+                  title: 'Đá bóng',
+                  startTimeIso: '2026-12-26T16:30:00+07:00',
+                  endTimeIso: '2026-12-26T18:00:00+07:00',
+                  location: null,
+                }],
+                assistantReplyVi: 'Đã ghi nhận lịch đá bóng 16:30–18:00.',
+                assistantReplyEn: 'Recorded football from 16:30 to 18:00.',
+              }),
+            }],
+          },
+        }],
+      }),
+    } as Response);
+
+    const plan = await parseSecretaryCommand('Chiều mai tôi đi đá bóng từ 4r đến 6h', baseContext);
+    const bodyArg = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(bodyArg.contents[0].parts[0].text).toContain('từ 4h30 đến 6h');
+    expect(plan.actions[0].kind).toBe('CREATE_PRIORITY_EVENT');
+    fetchSpy.mockRestore();
   });
 
   it('overrides lazy Gemini BRIEFING response when prompt is a concrete exam announcement', async () => {

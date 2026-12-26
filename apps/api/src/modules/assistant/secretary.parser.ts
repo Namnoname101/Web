@@ -154,16 +154,29 @@ function adjustPeriodHour(hour: number, period?: string): number {
   return hour;
 }
 
+/**
+ * Normalizes Vietnamese half-hour shorthand ("4r", "7 rưỡi", "1r-3r") into
+ * unambiguous "4h30" / "7h30" / "1h30-3h30" before LLM or local NLP parsing.
+ */
+export function normalizeVietnameseTimeShorthand(input: string): string {
+  return input.replace(
+    /(^|[\s,(–—-])(2[0-3]|1?\d)\s*(?:rưỡi|r)(?=$|[\s.,!?;:\-–—)])/gi,
+    '$1$2h30',
+  );
+}
+
 function extractTimeRange(text: string): { startH: number; startM: number; endH: number; endM: number } | null {
-  const lower = text.toLowerCase();
-  // Match "14h-17h", "14:30 - 17:00", "từ 19h đến 22h", "19h30 tới 21h", "7r đến 9r sáng"
+  const lower = normalizeVietnameseTimeShorthand(text).toLowerCase();
+  const clausePeriod = lower.match(/\b(sáng|trưa|chiều|tối|đêm)\b/i)?.[1];
+  // Match "14h-17h", "14:30 - 17:00", "từ 19h đến 22h", "19h30 tới 21h", "4h30 đến 6h"
   const rangeMatch = lower.match(
     /(?:từ\s*)?(\d{1,2})\s*(?:(r\b|rưỡi)|(?:h|:|giờ)\s*(\d{1,2})?)\s*(sáng|trưa|chiều|tối|đêm)?\s*(?:-|–|—|đến|tới|to)\s*(\d{1,2})\s*(?:(r\b|rưỡi)|(?:h|:|giờ)\s*(\d{1,2})?)\s*(sáng|trưa|chiều|tối|đêm)?/i,
   );
   if (rangeMatch) {
-    const startH = adjustPeriodHour(Number(rangeMatch[1]), rangeMatch[4] || rangeMatch[8]);
+    const inferredPeriod = rangeMatch[4] || rangeMatch[8] || clausePeriod;
+    const startH = adjustPeriodHour(Number(rangeMatch[1]), inferredPeriod);
     const startM = rangeMatch[2] ? 30 : Number(rangeMatch[3] || '0');
-    const endH = adjustPeriodHour(Number(rangeMatch[5]), rangeMatch[8] || rangeMatch[4]);
+    const endH = adjustPeriodHour(Number(rangeMatch[5]), rangeMatch[8] || rangeMatch[4] || clausePeriod);
     const endM = rangeMatch[6] ? 30 : Number(rangeMatch[7] || '0');
     if (startH <= 23 && endH <= 23 && startM < 60 && endM < 60) {
       return { startH, startM, endH, endM };
@@ -172,7 +185,7 @@ function extractTimeRange(text: string): { startH: number; startM: number; endH:
   // Match Vietnamese half-hour shorthand: "7r sáng", "7 rưỡi", "2r chiều", "8r tối", "lúc 7r"
   const halfMatch = lower.match(/(?:lúc|vào|at)?\s*\b(\d{1,2})\s*(?:r\b|rưỡi)\s*(sáng|trưa|chiều|tối|đêm)?/i);
   if (halfMatch) {
-    const startH = adjustPeriodHour(Number(halfMatch[1]), halfMatch[2]);
+    const startH = adjustPeriodHour(Number(halfMatch[1]), halfMatch[2] || clausePeriod);
     if (startH <= 23) {
       return { startH, startM: 30, endH: Math.min(23, startH + 2), endM: 30 };
     }
@@ -181,7 +194,7 @@ function extractTimeRange(text: string): { startH: number; startM: number; endH:
   const singleMatch = lower.match(/(?:lúc|vào|at)\s*(\d{1,2})\s*(?:h|:|giờ)\s*(\d{1,2})?\s*(sáng|trưa|chiều|tối|đêm)?/i)
     || lower.match(/\b(\d{1,2})\s*(?:h|:|giờ)\s*(\d{1,2})?\s*(sáng|trưa|chiều|tối|đêm)\b/i);
   if (singleMatch) {
-    const startH = adjustPeriodHour(Number(singleMatch[1]), singleMatch[3]);
+    const startH = adjustPeriodHour(Number(singleMatch[1]), singleMatch[3] || clausePeriod);
     const startM = Number(singleMatch[2] || '0');
     if (startH <= 23 && startM < 60) {
       return { startH, startM, endH: Math.min(23, startH + 2), endM: startM };
@@ -261,7 +274,7 @@ const EXPLICIT_BRIEFING_QUERY_RE = /(?:tóm tắt|tổng hợp|lịch\s*(?:hôm 
  * even if the AI provider is unconfigured, offline, or rate-limited.
  */
 export function parseWithLocalNlp(prompt: string, context: SecretaryContext): ParsedSecretaryPlan {
-  const text = prompt.trim();
+  const text = normalizeVietnameseTimeShorthand(prompt.trim());
   const lower = text.toLowerCase();
   const tz = context.timezone || 'Asia/Ho_Chi_Minh';
   const nowParts = localDateParts(context.now, tz);
@@ -274,7 +287,7 @@ export function parseWithLocalNlp(prompt: string, context: SecretaryContext): Pa
   const hasReoptimizeWord = /(?:tối ưu|xếp lại|sắp xếp lại|reoptimize|re-?schedule all)/i.test(lower);
   const hasTaskWord = hasStudyPrepWord || /(?:nộp|bài tập|bài lớn|deadline|đồ án|tiểu luận|báo cáo|học bài|thuyết trình|project|assignment|homework|essay|report)/i.test(lower);
   const hasBusyWord = /(?:bận|đột xuất|dời\s*(?:hết\s*)?lịch|nghỉ ngơi|bị ốm|mệt|không học được|busy|unavailable|clear)/i.test(lower);
-  const hasEventWord = /(?:đi chơi|noel|giáng sinh|hẹn|sinh nhật|họp|đám cưới|tiệc|cà phê|cafe|xem phim|du lịch|gặp bạn|party|dinner|date|meeting|hangout|christmas)/i.test(lower);
+  const hasEventWord = /(?:đi chơi|noel|giáng sinh|hẹn|sinh nhật|họp|đám cưới|tiệc|cà phê|cafe|xem phim|du lịch|gặp bạn|đá bóng|chơi thể thao|gym|bơi|chạy bộ|party|dinner|date|meeting|hangout|christmas|football|soccer)/i.test(lower);
 
   // 1. Briefing intent — NEVER swallow concrete exams, events, busy windows, or tasks.
   if (
@@ -484,7 +497,7 @@ function buildGeminiSystemPrompt(context: SecretaryContext): string {
     `   - TUYỆT ĐỐI KHÔNG dùng BRIEFING khi người dùng thông báo lịch thi, đi chơi, bận hay bài tập mới — kể cả khi khung giờ đó đã có lịch trùng (vẫn xuất CREATE_PRIORITY_EVENT để động cơ kiểm tra xung đột/CSP xử lý chính xác!).`,
     ``,
     `QUY ƯỚC VIẾT TẮT TIẾNG VIỆT:`,
-    `- "7r" / "7 rưỡi" = 07:30; "2r chiều" = 14:30; "8r tối" = 20:30; "t" = tôi; "k"/"ko" = không.`,
+    `- "4r" / "4 rưỡi" / "4h30" = :30 (KHÔNG làm tròn về :00!); "7r" = 07:30; "2r chiều" = 14:30; "8r tối" = 20:30; "t" = tôi; "k"/"ko" = không.`,
     ``,
     `QUY TẮC THỜI GIAN BẮT BUỘC:`,
     `- Với "tối nay" mà giờ hiện tại >= 19:00: BẮT ĐẦU từ thời điểm hiện tại làm tròn lên 15 phút (KHÔNG ĐƯỢC chọn giờ đã qua!), kéo dài 2–3 tiếng (tối đa 23:45).`,
@@ -516,7 +529,7 @@ export async function parseWithGemini(prompt: string, context: SecretaryContext)
         contents: [
           {
             role: 'user',
-            parts: [{ text: prompt.trim() }],
+            parts: [{ text: normalizeVietnameseTimeShorthand(prompt.trim()) }],
           },
         ],
         generationConfig: {
