@@ -57,6 +57,8 @@ export function errorMessage(error: unknown, locale: Locale): string {
       ACCOUNT_PENDING_APPROVAL: ['Tài khoản đang chờ quản trị viên phê duyệt.', 'Your account is pending admin approval.'],
       ACCOUNT_SUSPENDED: ['Tài khoản đã bị tạm khóa bởi quản trị viên.', 'Your account has been suspended by an administrator.'],
       ACCOUNT_EXISTS: ['Email hoặc tên đăng nhập (username) này đã được đăng ký.', 'This email or username is already registered.'],
+      EDU_EMAIL_REGISTRATION_BLOCKED: ['Không cho phép đăng ký nội bộ bằng email trường (.edu / @ued.udn.vn). Vui lòng dùng "Tiếp tục bằng tài khoản UED" hoặc "Microsoft (Email trường)", hoặc đăng ký bằng @gmail.com.', 'School email domains (.edu / @ued.udn.vn) cannot be used for local registration. Please continue with UED or Microsoft, or register with @gmail.com.'],
+      GMAIL_ONLY_REGISTRATION: ['Đăng ký tài khoản mới chỉ hỗ trợ địa chỉ @gmail.com.', 'New account registration accepts @gmail.com addresses only.'],
       WEAK_PASSWORD: ['Mật khẩu phải có ít nhất 8 ký tự, gồm cả chữ và số.', 'Password must be at least 8 characters with letters and numbers.'],
       CURRENT_PASSWORD_INVALID: ['Mật khẩu hiện tại không chính xác.', 'Current password is incorrect.'],
       REGISTRATION_CLOSED: ['Hệ thống tạm đóng đăng ký mới. Vui lòng liên hệ quản trị viên.', 'New registrations are currently closed. Please contact an administrator.'],

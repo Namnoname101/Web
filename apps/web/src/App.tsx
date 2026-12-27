@@ -361,6 +361,31 @@ export default function App() {
   const handleLocalRegister = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
+    const email = String(f.get('email') || '').trim().toLowerCase();
+    const atIndex = email.lastIndexOf('@');
+    const domain = atIndex >= 0 ? email.slice(atIndex + 1) : '';
+    const isSchoolOrEdu = domain === 'ued.udn.vn'
+      || domain.endsWith('.ued.udn.vn')
+      || domain === 'udn.vn'
+      || domain.endsWith('.udn.vn')
+      || domain === 'edu.vn'
+      || domain.endsWith('.edu.vn')
+      || domain === 'edu'
+      || domain.endsWith('.edu');
+    if (domain !== 'gmail.com') {
+      setError(
+        isSchoolOrEdu
+          ? t(
+            'Không cho phép đăng ký nội bộ bằng email trường (.edu / @ued.udn.vn). Vui lòng dùng "Tiếp tục bằng tài khoản UED" hoặc "Microsoft (Email trường)", hoặc đăng ký bằng @gmail.com.',
+            'School email domains (.edu / @ued.udn.vn) cannot be used for local registration. Please continue with UED or Microsoft, or register with @gmail.com.',
+          )
+          : t(
+            'Đăng ký tài khoản mới chỉ hỗ trợ địa chỉ @gmail.com.',
+            'New account registration accepts @gmail.com addresses only.',
+          ),
+      );
+      return;
+    }
     const password = String(f.get('password') || '');
     const confirmPassword = String(f.get('confirmPassword') || '');
     if (password !== confirmPassword) {
@@ -372,7 +397,7 @@ export default function App() {
       const username = String(f.get('username') || '').trim();
       const res = await api<{ status: string; message?: string; user?: User }>('/auth/register', 'POST', {
         name: String(f.get('name')).trim(),
-        email: String(f.get('email')).trim(),
+        email,
         ...(username ? { username } : {}),
         password,
       });
@@ -563,7 +588,10 @@ export default function App() {
   if (initializing) return <main className="loading-screen"><Brand /><Spinner /><p>{t('Đang mở không gian học tập của bạn…', 'Opening your study space…')}</p></main>;
   if (!user) {
     const regPolicyHint = {
-      OPEN_DOMAIN: t(`Email đuôi @${(config.allowedEmailDomains || ['ued.udn.vn']).join(', @')} hoặc nằm trong Whitelist được duyệt ngay.`, `Emails ending in @${(config.allowedEmailDomains || ['ued.udn.vn']).join(', @')} or on the whitelist activate immediately.`),
+      OPEN_DOMAIN: t(
+        'Đăng ký mới chỉ hỗ trợ địa chỉ @gmail.com (email trường .edu vui lòng đăng nhập bằng UED hoặc Microsoft bên dưới).',
+        'New registrations support @gmail.com only (for school .edu emails, please sign in via UED or Microsoft below).',
+      ),
       ADMIN_APPROVAL: t('Tài khoản mới cần Quản trị viên phê duyệt trước khi đăng nhập.', 'New accounts require administrator approval before sign-in.'),
       WHITELIST_ONLY: t('Chỉ Email nằm trong danh sách duyệt trước (Whitelist) mới có thể đăng ký.', 'Only pre-approved whitelist emails can register.'),
       CLOSED: t('Hệ thống hiện đang tạm đóng đăng ký mới.', 'New registrations are currently closed.'),
@@ -617,7 +645,7 @@ export default function App() {
             {loginTab === 'login' && (
               <form className="form-stack" onSubmit={handleLocalLogin} style={{ textAlign: 'left' }}>
                 <Field label={t('Email, Username hoặc MSSV', 'Email, Username or Student ID')}>
-                  <input name="identifier" autoComplete="username" required placeholder="sinhvien@ued.udn.vn hoặc username" />
+                  <input name="identifier" autoComplete="username" required placeholder="tenban@gmail.com, username hoặc MSSV" />
                 </Field>
                 <Field label={t('Mật khẩu', 'Password')}>
                   <div className="password-field-wrap">
@@ -639,8 +667,11 @@ export default function App() {
                 <Field label={t('Họ và tên', 'Full name')}>
                   <input name="name" required minLength={2} maxLength={120} placeholder="Nguyễn Văn A" />
                 </Field>
-                <Field label={t('Email', 'Email address')}>
-                  <input name="email" type="email" required autoComplete="email" placeholder="sinhvien@ued.udn.vn" />
+                <Field
+                  label={t('Email (@gmail.com)', 'Email (@gmail.com)')}
+                  hint={t('Chỉ chấp nhận địa chỉ @gmail.com. Sinh viên có tài khoản trường hãy chọn Tiếp tục bằng tài khoản UED.', 'Only @gmail.com is accepted. For school accounts, choose Continue with UED below.')}
+                >
+                  <input name="email" type="email" required autoComplete="email" placeholder="tenban@gmail.com" />
                 </Field>
                 <Field label={t('Tên đăng nhập / Username (tùy chọn)', 'Username (optional)')} hint={t('Dùng để đăng nhập nhanh. Nếu có tài khoản UED, bạn liên kết MSSV sau khi đăng nhập.', 'Used for quick sign-in. Link your UED Student ID inside the app after signing in.')}>
                   <input name="username" maxLength={32} autoComplete="username" placeholder="vd: nguyenvana" />

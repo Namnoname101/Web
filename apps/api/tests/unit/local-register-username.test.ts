@@ -30,7 +30,7 @@ vi.mock('../../src/modules/system/policy.service.js', () => ({
   getSystemPolicy: vi.fn(async () => ({
     id: 'default',
     registrationMode: 'OPEN_DOMAIN',
-    allowedEmailDomains: ['ued.udn.vn'],
+    allowedEmailDomains: ['gmail.com'],
     defaultAutomationMode: 'FULL_AUTO',
   })),
   isEmailDomainAllowed: (email: string, domains: string[]) => domains.some(d => email.endsWith(`@${d}`)),
@@ -84,7 +84,7 @@ describe('local registration username separation', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           name: 'Kẻ mạo danh',
-          email: 'attacker@ued.udn.vn',
+          email: 'attacker@gmail.com',
           studentId: '3120224021',
           password: 'Password123',
         }),
@@ -98,7 +98,7 @@ describe('local registration username separation', () => {
     const createdUser = {
       id: 'new-user-1',
       name: 'Nguyễn Văn A',
-      email: 'nguyenvana@ued.udn.vn',
+      email: 'nguyenvana@gmail.com',
       username: 'nguyenvana',
       studentId: null,
       status: 'ACTIVE',
@@ -113,7 +113,7 @@ describe('local registration username separation', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           name: 'Nguyễn Văn A',
-          email: 'nguyenvana@ued.udn.vn',
+          email: 'nguyenvana@gmail.com',
           username: 'NguyenVanA',
           password: 'Password123',
         }),
@@ -122,15 +122,71 @@ describe('local registration username separation', () => {
       expect(mockDb.user.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            email: 'nguyenvana@ued.udn.vn',
+            email: 'nguyenvana@gmail.com',
             username: 'nguyenvana',
             studentId: null,
           }),
         }),
       );
       expect(mockDb.accessWhitelist.findFirst).toHaveBeenCalledWith({
-        where: { claimedByUserId: null, email: 'nguyenvana@ued.udn.vn' },
+        where: { claimedByUserId: null, email: 'nguyenvana@gmail.com' },
       });
+    });
+  });
+
+  it('rejects @ued.udn.vn school email during local registration', async () => {
+    await withServer(async baseUrl => {
+      const res = await fetch(`${baseUrl}/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Sinh viên UED',
+          email: 'sv@ued.udn.vn',
+          password: 'Password123',
+        }),
+      });
+      const body = await res.json() as { error?: { code?: string } };
+      expect(res.status).toBe(400);
+      expect(body.error?.code).toBe('EDU_EMAIL_REGISTRATION_BLOCKED');
+      expect(mockDb.user.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it('rejects .edu.vn and .edu emails during local registration', async () => {
+    await withServer(async baseUrl => {
+      for (const email of ['sv@dut.edu.vn', 'student@mit.edu']) {
+        const res = await fetch(`${baseUrl}/auth/register`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Sinh viên EDU',
+            email,
+            password: 'Password123',
+          }),
+        });
+        const body = await res.json() as { error?: { code?: string } };
+        expect(res.status).toBe(400);
+        expect(body.error?.code).toBe('EDU_EMAIL_REGISTRATION_BLOCKED');
+      }
+      expect(mockDb.user.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it('rejects other non-gmail domains during local registration', async () => {
+    await withServer(async baseUrl => {
+      const res = await fetch(`${baseUrl}/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Người dùng khác',
+          email: 'user@yahoo.com',
+          password: 'Password123',
+        }),
+      });
+      const body = await res.json() as { error?: { code?: string } };
+      expect(res.status).toBe(400);
+      expect(body.error?.code).toBe('GMAIL_ONLY_REGISTRATION');
+      expect(mockDb.user.create).not.toHaveBeenCalled();
     });
   });
 });
