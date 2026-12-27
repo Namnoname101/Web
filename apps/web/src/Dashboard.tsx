@@ -118,6 +118,7 @@ export function Dashboard({ data, user, locale, t, now, week, loading, busy, aiP
   const openPlanner = () => navigate('suggestions');
   const integrationLabel = (status: string) => ({ CONNECTED: t('Đã kết nối', 'Connected'), REAUTH_REQUIRED: t('Cần xác thực lại', 'Sign in again'), ERROR: t('Cần kiểm tra', 'Needs attention'), DISCONNECTED: t('Chưa kết nối', 'Not connected') })[status] || t('Chưa kết nối', 'Not connected');
 
+  const isFullAuto = user.automationMode !== 'SEMI_AUTO';
   const uedConnected = data.integrations.some(i => i.provider === 'UED' && i.status === 'CONNECTED');
   const step1Done = uedConnected;
   const step2Done = data.taskStats.active > 0 || data.taskStats.completed > 0;
@@ -130,7 +131,9 @@ export function Dashboard({ data, user, locale, t, now, week, loading, busy, aiP
       description={`${formatDate(data.agendaOverview.dayStart, user.timezone, 'EEEE, dd/MM/yyyy', locale)} · ${t(`${agenda.today.length} hoạt động, ${data.taskStats.active} việc cần làm.`, `${agenda.today.length} activities, ${data.taskStats.active} active tasks.`)}`}
       actions={<div className="dash-actions">
         <button className="button button-quiet" onClick={newTask}><Plus size={16} />{t('Thêm việc', 'New task')}</button>
-        <button className="button button-primary" onClick={openPlanner}><CalendarCheck2 size={16} />{t('Gợi ý xếp lịch', 'Plan my time')}</button>
+        {isFullAuto && runAuto
+          ? <button className="button button-primary" disabled={busy} onClick={runAuto}><CalendarCheck2 size={16} />{t('Tự động xếp lịch', 'Auto-schedule')}</button>
+          : <button className="button button-primary" onClick={openPlanner}><CalendarCheck2 size={16} />{t('Gợi ý xếp lịch', 'Plan my time')}</button>}
       </div>} />
 
     <AiSecretaryBar
@@ -209,12 +212,18 @@ export function Dashboard({ data, user, locale, t, now, week, loading, busy, aiP
               <span className="dash-guide-step-tag">{step3Done ? t('Đã xong', 'Done') : t('Bước 3', 'Step 3')}</span>
             </div>
             <div className="dash-guide-card-body">
-              <strong>{t('Nhận đề xuất & Xác nhận lịch', 'Review & Apply suggestions')}</strong>
-              <p>{t('Thuật toán tự tìm khung giờ trống đẹp nhất. Bạn duyệt đề xuất để đưa vào lịch.', 'The algorithm finds the best free slots. You approve the proposal to put it on your calendar.')}</p>
+              <strong>{isFullAuto ? t('Tự động xếp & tối ưu lịch', 'Auto-schedule & optimize') : t('Nhận đề xuất & Xác nhận lịch', 'Review & Apply suggestions')}</strong>
+              <p>{isFullAuto
+                ? t('Hệ thống tự phân bổ phiên tự học vào khung giờ trống tối ưu và cho phép hoàn tác bất kỳ lúc nào.', 'The system places study sessions into optimal free slots automatically with instant undo.')
+                : t('Thuật toán tự tìm khung giờ trống đẹp nhất. Bạn duyệt đề xuất để đưa vào lịch.', 'The algorithm finds the best free slots. You approve the proposal to put it on your calendar.')}</p>
             </div>
             <div className="dash-guide-card-action">
               {step3Done ? (
                 <span className="dash-guide-status-text"><CheckCheck size={14} /> {t('Đã có lịch tự học', 'Schedule ready')}</span>
+              ) : isFullAuto && runAuto ? (
+                <button className="button button-primary small-button" disabled={busy} onClick={runAuto}>
+                  <CalendarCheck2 size={15} /> {t('Xếp lịch ngay', 'Schedule now')}
+                </button>
               ) : (
                 <button className="button button-primary small-button" onClick={openPlanner}>
                   <CalendarCheck2 size={15} /> {t('Tạo đề xuất', 'Plan now')}
