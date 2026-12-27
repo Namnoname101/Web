@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getPrismaClient } from '@personal-schedule/database';
 import { ApiError } from '../../lib/errors.js';
+import { assertGmailEmail } from '../../lib/email-policy.js';
 import { recordAuditLog, requestIp } from '../../lib/audit.js';
 import { hashPassword, validatePasswordStrength, verifyPassword } from '../../lib/password.js';
 import { issueSession, publicUser, requireUser } from './session.js';
@@ -76,21 +77,6 @@ localAuthRouter.post('/auth/login', authRateLimit, async (req, res) => {
   res.json({ user: publicUser(refreshed) });
 });
 
-const getEmailDomain = (email: string) => {
-  const atIndex = email.lastIndexOf('@');
-  return atIndex >= 0 ? email.slice(atIndex + 1).toLowerCase() : '';
-};
-
-const isSchoolOrEduDomain = (domain: string) =>
-  domain === 'ued.udn.vn'
-  || domain.endsWith('.ued.udn.vn')
-  || domain === 'udn.vn'
-  || domain.endsWith('.udn.vn')
-  || domain === 'edu.vn'
-  || domain.endsWith('.edu.vn')
-  || domain === 'edu'
-  || domain.endsWith('.edu');
-
 localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
   const input = registerSchema.parse(req.body);
   const strength = validatePasswordStrength(input.password);
@@ -99,21 +85,7 @@ localAuthRouter.post('/auth/register', authRateLimit, async (req, res) => {
   }
 
   const email = input.email.trim().toLowerCase();
-  const domain = getEmailDomain(email);
-  if (domain !== 'gmail.com') {
-    if (isSchoolOrEduDomain(domain)) {
-      throw new ApiError(
-        400,
-        'EDU_EMAIL_REGISTRATION_BLOCKED',
-        'Không cho phép đăng ký nội bộ bằng email trường (.edu / @ued.udn.vn). Vui lòng dùng "Tiếp tục bằng tài khoản UED" hoặc "Microsoft (Email trường)", hoặc đăng ký bằng @gmail.com.',
-      );
-    }
-    throw new ApiError(
-      400,
-      'GMAIL_ONLY_REGISTRATION',
-      'Đăng ký tài khoản mới chỉ hỗ trợ địa chỉ @gmail.com.',
-    );
-  }
+  assertGmailEmail(email, 'register');
   const username = input.username?.trim().toLowerCase() || null;
   const policy = await getSystemPolicy();
 
@@ -240,6 +212,7 @@ localAuthRouter.post('/auth/set-password', requireUser, async (req, res) => {
   const contactEmail = input.contactEmail !== undefined
     ? (input.contactEmail.trim().toLowerCase() || null)
     : undefined;
+  if (contactEmail) assertGmailEmail(contactEmail, 'general');
 
   const updated = await db().user.update({
     where: { id: currentUser.id },

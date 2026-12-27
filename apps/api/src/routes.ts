@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getPrismaClient } from '@personal-schedule/database';
 import { config } from './config.js';
 import { ApiError } from './lib/errors.js';
+import { assertGmailEmail } from './lib/email-policy.js';
 import { recordAuditLog, requestIp } from './lib/audit.js';
 import { bumpVersion, withUser } from './lib/transaction.js';
 import { eventInput, taskInput, settingsInput, horizonInput, idSchema } from './lib/validation.js';
@@ -53,7 +54,7 @@ function publicIntegrations<T extends { provider: 'UED' | 'OUTLOOK'; cursor: unk
 
 router.get('/auth/config', async (_req, res) => {
   let registrationMode = 'OPEN_DOMAIN';
-  let allowedEmailDomains = ['ued.udn.vn'];
+  let allowedEmailDomains = ['gmail.com'];
   let uedFallbackBanner = false;
   try {
     const policy = await getSystemPolicy();
@@ -409,12 +410,16 @@ router.patch('/settings', async (req, res) => {
   const input = settingsInput.parse(req.body), userId = req.user!.id;
   const wall = (time: string) => new Date(`1970-01-01T${time}:00Z`);
   const { contactEmail, ...rest } = input;
+  const normalizedContactEmail = contactEmail !== undefined
+    ? (contactEmail ? contactEmail.trim().toLowerCase() : null)
+    : undefined;
+  if (normalizedContactEmail) assertGmailEmail(normalizedContactEmail, 'general');
   const user = await withUser(userId, async tx => {
     const value = await tx.user.update({
       where: { id: userId },
       data: {
         ...rest,
-        ...(contactEmail !== undefined ? { contactEmail: contactEmail ? contactEmail.trim().toLowerCase() : null } : {}),
+        ...(normalizedContactEmail !== undefined ? { contactEmail: normalizedContactEmail } : {}),
         activeStartTime: wall(input.activeStartTime),
         activeEndTime: wall(input.activeEndTime),
         breakStartTime: wall(input.breakStartTime),

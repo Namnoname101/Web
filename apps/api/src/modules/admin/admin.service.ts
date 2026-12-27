@@ -1,5 +1,6 @@
 import { getPrismaClient, type UserRole, type UserStatus } from '@personal-schedule/database';
 import { ApiError } from '../../lib/errors.js';
+import { assertGmailEmail } from '../../lib/email-policy.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { hashPassword, validatePasswordStrength } from '../../lib/password.js';
 import { publicUser } from '../auth/session.js';
@@ -121,6 +122,7 @@ export async function createAdminUser(
   if (!strength.valid) throw new ApiError(400, 'WEAK_PASSWORD', strength.reason);
 
   const email = input.email.trim().toLowerCase();
+  assertGmailEmail(email, 'general');
   const studentId = input.studentId?.trim() || null;
   const existing = await db().user.findFirst({
     where: { OR: [{ email }, ...(studentId ? [{ studentId: { equals: studentId, mode: 'insensitive' as const } }] : [])] },
@@ -308,6 +310,7 @@ export async function upsertWhitelistEntries(
   let skipped = 0;
   for (const raw of entries.slice(0, 500)) {
     const email = raw.email?.trim().toLowerCase() || null;
+    if (email) assertGmailEmail(email, 'general');
     const studentId = raw.studentId?.trim() || null;
     if (!email && !studentId) {
       skipped++;

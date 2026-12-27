@@ -4,7 +4,7 @@ import {
   RefreshCw, Search, Settings2, ShieldCheck, Users, Zap,
 } from 'lucide-react';
 import type { Locale, User } from './types';
-import { api, errorMessage, formatDate } from './lib';
+import { api, errorMessage, formatDate, isGmailEmail } from './lib';
 import { Empty, ErrorNotice, Field, Modal, Spinner, type Translate } from './components';
 import { PageHeader, Panel } from './AppShell';
 import './admin.css';
@@ -364,8 +364,12 @@ function Accounts(props: DashboardProps) {
     const form = event.currentTarget;
     const fields = new FormData(form);
     void action.run(async () => {
+      const email = readField(fields, 'email').toLowerCase();
+      if (!isGmailEmail(email)) {
+        throw new Error(t('Email người dùng phải có đuôi @gmail.com.', 'User email must end with @gmail.com.'));
+      }
       await api('/admin/users', 'POST', {
-        name: readField(fields, 'name'), email: readField(fields, 'email'),
+        name: readField(fields, 'name'), email,
         studentId: readField(fields, 'studentId') || null,
         password: fields.get('password'), role: fields.get('role'),
       });
@@ -391,7 +395,7 @@ function Accounts(props: DashboardProps) {
           <fieldset disabled={action.busy} className="admin-fields">
             <legend>{t('Tạo người dùng', 'Create user')}</legend>
             <Field label={t('Họ và tên', 'Full name')}><input name="name" required minLength={2} maxLength={120} /></Field>
-            <Field label="Email"><input name="email" type="email" required maxLength={320} /></Field>
+            <Field label="Email (@gmail.com)"><input name="email" type="email" required maxLength={320} placeholder="tenban@gmail.com" /></Field>
             <Field label={t('MSSV', 'Student ID')}><input name="studentId" maxLength={64} /></Field>
             <Field label={t('Mật khẩu', 'Password')}><input name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={128} /></Field>
             <Field label={t('Vai trò', 'Role')}><select name="role" defaultValue="STUDENT"><Options values={roles} t={t} /></select></Field>
@@ -470,13 +474,19 @@ function Whitelist(props: DashboardProps) {
           if (columns.length > 4 || (!studentId && !email) || (rawRole && !role)) {
             throw new Error(t(`Dòng ${line} không hợp lệ. Kiểm tra MSSV, email và vai trò.`, `Row ${line} is invalid. Check the student ID, email, and role.`));
           }
+          if (email && !isGmailEmail(email)) {
+            throw new Error(t(`Dòng ${line}: Email phải có đuôi @gmail.com.`, `Row ${line}: Email must end with @gmail.com.`));
+          }
           return { studentId: studentId || null, email: email || null, fullName: fullName || null, role };
         });
         body = { entries };
       } else {
         const studentId = readField(fields, 'studentId') || null;
-        const email = readField(fields, 'email') || null;
+        const email = readField(fields, 'email').toLowerCase() || null;
         if (!studentId && !email) throw new Error(t('Nhập MSSV hoặc email.', 'Enter a student ID or email.'));
+        if (email && !isGmailEmail(email)) {
+          throw new Error(t('Email trong whitelist phải có đuôi @gmail.com.', 'Whitelist email must end with @gmail.com.'));
+        }
         body = { studentId, email, fullName: readField(fields, 'fullName') || null, role: fields.get('role') as Role };
       }
       const result = await api<{ added: number; skipped: number }>('/admin/whitelist', 'POST', body);
@@ -500,13 +510,13 @@ function Whitelist(props: DashboardProps) {
         <fieldset disabled={action.busy} className="admin-fields">
           {mode === 'single' ? <>
             <Field label={t('MSSV', 'Student ID')}><input name="studentId" maxLength={64} /></Field>
-            <Field label="Email"><input name="email" type="email" maxLength={320} /></Field>
+            <Field label="Email (@gmail.com)"><input name="email" type="email" maxLength={320} placeholder="tenban@gmail.com" /></Field>
             <Field label={t('Họ và tên', 'Full name')}><input name="fullName" maxLength={120} /></Field>
             <Field label={t('Vai trò', 'Role')}><select name="role" defaultValue="STUDENT"><Options values={roles} t={t} /></select></Field>
           </> : <div className="admin-full">
             <Field label={t('Một mục trên mỗi dòng', 'One entry per row')}
               hint={t('Định dạng studentId,email,fullName,role. Vai trò mặc định là STUDENT.', 'Use studentId,email,fullName,role. The default role is STUDENT.')}>
-              <textarea name="entries" rows={5} required placeholder="studentId,email,fullName,role" />
+              <textarea name="entries" rows={5} required placeholder="studentId,tenban@gmail.com,fullName,role" />
             </Field>
           </div>}
           <div className="admin-form-actions"><button className="button button-primary">
@@ -628,7 +638,7 @@ function PolicyTab(props: DashboardProps) {
       .filter(Boolean);
     void action.run(async () => {
       if (!domains.length) {
-        throw new Error(t('Vui lòng nhập ít nhất 1 tên miền email hợp lệ (ví dụ: ued.udn.vn).', 'Enter at least one valid email domain (e.g. ued.udn.vn).'));
+        throw new Error(t('Vui lòng nhập ít nhất 1 tên miền email hợp lệ (ví dụ: gmail.com).', 'Enter at least one valid email domain (e.g. gmail.com).'));
       }
       await api('/admin/policy', 'PATCH', {
         registrationMode: readField(f, 'registrationMode'),
@@ -659,8 +669,8 @@ function PolicyTab(props: DashboardProps) {
                   <Options values={['OPEN_DOMAIN', 'ADMIN_APPROVAL', 'WHITELIST_ONLY', 'CLOSED']} t={t} />
                 </select>
               </Field>
-              <Field label={t('Tên miền email trường (cách bởi dấu phẩy)', 'Allowed email domains')}>
-                <input name="allowedEmailDomains" defaultValue={(policy.allowedEmailDomains || ['ued.udn.vn']).join(', ')} required />
+              <Field label={t('Tên miền email cho phép (cách bởi dấu phẩy)', 'Allowed email domains')}>
+                <input name="allowedEmailDomains" defaultValue={(policy.allowedEmailDomains || ['gmail.com']).join(', ')} placeholder="gmail.com" required />
               </Field>
               <Field label={t('Chế độ tự động hóa mặc định', 'Default automation mode')}>
                 <select name="defaultAutomationMode" defaultValue={policy.defaultAutomationMode}>

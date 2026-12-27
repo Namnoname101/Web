@@ -59,6 +59,7 @@ export function errorMessage(error: unknown, locale: Locale): string {
       ACCOUNT_EXISTS: ['Email hoặc tên đăng nhập (username) này đã được đăng ký.', 'This email or username is already registered.'],
       EDU_EMAIL_REGISTRATION_BLOCKED: ['Không cho phép đăng ký nội bộ bằng email trường (.edu / @ued.udn.vn). Vui lòng dùng "Tiếp tục bằng tài khoản UED" hoặc "Microsoft (Email trường)", hoặc đăng ký bằng @gmail.com.', 'School email domains (.edu / @ued.udn.vn) cannot be used for local registration. Please continue with UED or Microsoft, or register with @gmail.com.'],
       GMAIL_ONLY_REGISTRATION: ['Đăng ký tài khoản mới chỉ hỗ trợ địa chỉ @gmail.com.', 'New account registration accepts @gmail.com addresses only.'],
+      GMAIL_EMAIL_REQUIRED: ['Email sử dụng trên hệ thống phải là địa chỉ @gmail.com.', 'Email addresses used on the web must end with @gmail.com.'],
       WEAK_PASSWORD: ['Mật khẩu phải có ít nhất 8 ký tự, gồm cả chữ và số.', 'Password must be at least 8 characters with letters and numbers.'],
       CURRENT_PASSWORD_INVALID: ['Mật khẩu hiện tại không chính xác.', 'Current password is incorrect.'],
       REGISTRATION_CLOSED: ['Hệ thống tạm đóng đăng ký mới. Vui lòng liên hệ quản trị viên.', 'New registrations are currently closed. Please contact an administrator.'],
@@ -109,4 +110,11 @@ export function toInstant(wallTime: string, timezone: string): string {
 export const toInput = (instant: string, timezone: string) => formatInTimeZone(instant, timezone, "yyyy-MM-dd'T'HH:mm");
 export const dayStart = (day: string, timezone: string) => fromZonedTime(`${day}T00:00:00`, timezone).toISOString();
 export const timeSetting = (value: string) => value.includes('T') ? value.slice(11, 16) : value.slice(0, 5);
+export const isGmailEmail = (value: string) => {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized || /\s/.test(normalized)) return false;
+  const atIndex = normalized.indexOf('@');
+  if (atIndex <= 0 || atIndex !== normalized.lastIndexOf('@')) return false;
+  return normalized.slice(atIndex + 1) === 'gmail.com';
+};
 export const minutes = (value: number, locale: Locale) => value < 60 ? `${value} ${locale === 'vi' ? 'phút' : 'min'}` : `${Math.floor(value / 60)}${locale === 'vi' ? 'g' : 'h'}${value % 60 ? ` ${value % 60}${locale === 'vi' ? 'p' : 'm'}` : ''}`;

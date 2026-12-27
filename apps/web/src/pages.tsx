@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ExternalLink, Globe2, GraduationCap, KeyRound, Link2, Mail, RefreshCw, Send, Unplug, Upload } from 'lucide-react';
 import { Empty, ErrorNotice, Field, Spinner, type Translate } from './components';
-import { api, errorMessage, formatDate, timeSetting } from './lib';
+import { api, errorMessage, formatDate, isGmailEmail, timeSetting } from './lib';
 import { isWebPushSupported, parseActionUrlToView } from './web-push';
 import type { AcademicRecord, AuthConfig, Integration, Locale, Notification, User, View } from './types';
 
@@ -113,6 +113,11 @@ export function SettingsPage({
         .filter(v => Number.isInteger(v) && v >= 1 && v <= 168)
         .slice(0, 6);
 
+      const contactEmail = String(f.get('contactEmail') || '').trim().toLowerCase();
+      if (contactEmail && !isGmailEmail(contactEmail)) {
+        throw new Error(t('Email nhận nhắc hạn phải là địa chỉ @gmail.com.', 'Notification email must be a @gmail.com address.'));
+      }
+
       await save({
         name: String(f.get('name')).trim(),
         activeStartTime, activeEndTime, breakStartTime, breakEndTime, timezone,
@@ -124,7 +129,7 @@ export function SettingsPage({
         emailNotificationsEnabled: f.get('emailNotificationsEnabled') === 'on',
         browserNotificationsEnabled: f.get('browserNotificationsEnabled') === 'on',
         telegramNotificationsEnabled: f.get('telegramNotificationsEnabled') === 'on',
-        contactEmail: String(f.get('contactEmail') || '').trim(),
+        contactEmail,
         automationMode: String(f.get('automationMode') || 'FULL_AUTO'),
         autoRescheduleOnConflict: f.get('autoRescheduleOnConflict') === 'on',
         autoApplySchoolChanges: f.get('autoApplySchoolChanges') === 'on',
@@ -229,15 +234,15 @@ export function SettingsPage({
             <Field label={t('Mốc nhắc deadline (giờ, cách bởi dấu phẩy)', 'Deadline alerts (hours, comma-separated)')} hint={t('Tối đa 6 mốc từ 1–168 giờ trước hạn.', 'Up to 6 values between 1–168 hours.')}><input name="deadlineAlertHours" defaultValue={(user.deadlineAlertHours || [24, 3, 1]).join(',')} placeholder="24,3,1" /></Field>
           </div>
           <Field
-            label={t('Email nhận nhắc hạn', 'Notification email')}
+            label={t('Email nhận nhắc hạn (@gmail.com)', 'Notification email (@gmail.com)')}
             hint={
               (user.contactEmail || user.email).endsWith('.invalid')
-                ? t('Tài khoản của bạn chưa có email thật — hãy nhập Gmail hoặc email UED để nhận nhắc hạn khi không mở web.', 'Your account has no real email yet — enter your Gmail or UED email to receive offline reminders.')
+                ? t('Tài khoản của bạn chưa có Gmail — hãy nhập địa chỉ @gmail.com để nhận nhắc hạn khi không mở web.', 'Your account has no Gmail yet — enter a @gmail.com address to receive offline reminders.')
                 : (config?.smtpConfigured === false
-                    ? t('Đã lưu email nhận tin. Hệ thống gửi thư thật đang chờ cấu hình từ quản trị viên.', 'Email saved. Outgoing mail awaits server setup from the administrator.')
-                    : t('Dùng để gửi nhắc hạn và giờ học tới hộp thư trên điện thoại.', 'Used for deadline and class reminders on your phone.'))
+                    ? t('Đã lưu Gmail nhận tin. Hệ thống gửi thư thật đang chờ cấu hình từ quản trị viên.', 'Gmail saved. Outgoing mail awaits server setup from the administrator.')
+                    : t('Nhập địa chỉ @gmail.com để nhận nhắc hạn và giờ học qua hộp thư trên điện thoại.', 'Enter a @gmail.com address for deadline and class reminders on your phone.'))
             }
-          ><input type="email" name="contactEmail" defaultValue={user.contactEmail || ''} placeholder="name@ued.udn.vn" /></Field>
+          ><input type="email" name="contactEmail" defaultValue={user.contactEmail && isGmailEmail(user.contactEmail) ? user.contactEmail : ''} placeholder="tenban@gmail.com" /></Field>
           <label className="checkbox-row"><input type="checkbox" name="notificationsEnabled" defaultChecked={user.notificationsEnabled} /><span><strong>{t('Thông báo trong ứng dụng', 'In-app notifications')}</strong><small>{t('Hiện thông báo nổi và cập nhật chuông báo ngay lập tức.', 'Instant toast and bell updates.')}</small></span></label>
           <label className="checkbox-row"><input type="checkbox" name="browserNotificationsEnabled" defaultChecked={user.browserNotificationsEnabled ?? true} /><span><strong>{t('Thông báo chạy ngầm trên thiết bị', 'Background device notifications')}</strong><small>{pushSubscribed ? t('Đã kích hoạt trên thiết bị này — vẫn nhắc khi bạn đóng tab web.', 'Active on this device — reminds you even when the tab is closed.') : t(`Trạng thái quyền: ${browserPermissionLabel(pushPermission || browserPermission, t)}`, `Permission: ${browserPermissionLabel(pushPermission || browserPermission, t)}`)}</small></span></label>
           <label className="checkbox-row"><input type="checkbox" name="emailNotificationsEnabled" defaultChecked={user.emailNotificationsEnabled ?? true} /><span><strong>{t('Nhắc hạn qua Email', 'Email reminders')}</strong><small>{t('Gửi tới email liên hệ khi sắp đến hạn hoặc trước giờ học.', 'Sent to your contact email for upcoming deadlines and classes.')}</small></span></label>
@@ -358,16 +363,16 @@ export function NotificationsPage({
         <div className="notif-channel-info">
           <span className="notif-channel-icon" aria-hidden="true"><Mail size={16} /></span>
           <div>
-            <strong>{t('Email nhắc hạn', 'Email reminders')}</strong>
-            <small>{hasRealEmail ? (config?.smtpConfigured === false ? t(`${emailValue} · Chờ kích hoạt máy chủ gửi thư`, `${emailValue} · Mail server pending`) : emailValue) : t('Chưa có email thật để nhận nhắc.', 'No real email set yet.')}</small>
+            <strong>{t('Email nhắc hạn (Gmail)', 'Email reminders (Gmail)')}</strong>
+            <small>{hasRealEmail ? (config?.smtpConfigured === false ? t(`${emailValue} · Chờ kích hoạt máy chủ gửi thư`, `${emailValue} · Mail server pending`) : emailValue) : t('Chưa có Gmail để nhận nhắc.', 'No Gmail set yet.')}</small>
           </div>
         </div>
         {onNavigate ? (
           <button type="button" className="button button-quiet small-button" onClick={() => onNavigate('settings')}>
-            {hasRealEmail ? t('Cài đặt', 'Settings') : t('Thêm email', 'Add email')}
+            {hasRealEmail ? t('Cài đặt', 'Settings') : t('Thêm Gmail', 'Add Gmail')}
           </button>
         ) : (
-          <span className={`badge ${hasRealEmail && config?.smtpConfigured ? 'state-connected' : ''}`}>{hasRealEmail ? (config?.smtpConfigured === false ? t('Chờ cấu hình', 'Pending') : t('Sẵn sàng', 'Ready')) : t('Thiếu email', 'Missing')}</span>
+          <span className={`badge ${hasRealEmail && config?.smtpConfigured ? 'state-connected' : ''}`}>{hasRealEmail ? (config?.smtpConfigured === false ? t('Chờ cấu hình', 'Pending') : t('Sẵn sàng', 'Ready')) : t('Thiếu Gmail', 'Missing Gmail')}</span>
         )}
       </div>
     </div>
